@@ -84,9 +84,9 @@ without `-fallback`); the open tasks with the verdict true by family, with the c
 
 - Verify trace lemmas in Dafny; performance of the simplifier; thread `Config` through more code; error messages
   with a printer instead of the internal syntax (also the parse errors of `fuse`).
-- SV-COMP: the archive of 0.52.17 is on Zenodo (10.5281/zenodo.23713558), fm-tools passes `-svcomp -fallback -z3
-  -timeout 900000` (branch `cuvee-0.52.17` of gernst/fm-tools, on the main of fm-tools of Oct 28, the merge request
-  to be opened); the DOI of doc/paper is still that of an earlier archive; keep `cuvee.py` in sync with sosy-lab/benchexec#1327.
+- SV-COMP: the archive of 0.53.29 is on Zenodo (10.5281/zenodo.23841653, Oct 31), fm-tools still names that of
+  0.52.17 (10.5281/zenodo.23713558) and passes `-svcomp -fallback -z3 -timeout 900000` (branch `cuvee-0.52.17` of
+  gernst/fm-tools, on the main of fm-tools of Oct 28, the merge request to be opened); the DOI of doc/paper is still that of an earlier archive; keep `cuvee.py` in sync with sosy-lab/benchexec#1327.
 - Witnesses with invariants ([ideas/witnesses.md](ideas/witnesses.md)): `-slice` attaches the trace equation systems of
   loops as invariants over the program variables; open: lowering the traces and `invs` that simplification
   keeps (e.g. a trace whose update is a constant, `invs` of a loop with `break`), printing them as `annotate-tag`
