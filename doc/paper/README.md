@@ -22,17 +22,18 @@ literally from the official results of SV-COMP 2026 (`scripts/official`, the
 which count confirmed results only); their scores agree with the score table
 of that page. AISE did not participate in ReachSafety-Arrays. The results of
 Cuvée (440 tasks of Arrays, 320 safe, and 764 of Loops, 555 safe) are those of
-the cloud runs of 0.53.26 on Oct 31, 2026 (`results/cuvee.teq05326-*` and
-`results/cuvee-fallback.fb05326-*`: `xml/cuvee.xml` and `xml/cuvee-fallback.xml`, 120 s of CPU time,
-1 core and 7 GB on an AMD Ryzen 7 PRO 5750G, far less than the 900 s, 4 cores and 15 GB of SV-COMP).
+the cloud runs of 0.53.29 on Oct 31, 2026, the archive of 10.5281/zenodo.23841653
+(`results/cuvee.zen05329.*` and `results/cuvee-fallback.zen05329.*`: `xml/cuvee.xml` and
+`xml/cuvee-fallback.xml` with `--tool-directory dist/cuvee`, 900 s of CPU time as in SV-COMP, but 1 core
+and 7 GB instead of 4 cores and 15 GB, on an AMD Ryzen 7 PRO 5750G).
 They are not scored: Cuvée's witnesses carry no invariants and no values of a violation yet, so its
 results are not confirmed.
 
-- The counts of Cuvée in the text are derived from the table and the runs: the fallback adds 7 proofs in
-  Arrays and 11 in Loops (and loses 4 refutations of Loops at the time limit); the unsafe tasks are
-  120 + 209 = 329, of which Cuvée refutes 63 + 37 = 100, and 63 + 33 = 96 with Z3.
+- The counts of Cuvée in the text are derived from the table and the runs: the fallback adds 6 proofs in
+  Arrays and 21 in Loops (and loses 3 refutations of Loops at the time limit); the unsafe tasks are
+  120 + 209 = 329, of which Cuvée refutes 63 + 37 = 100, and 63 + 34 = 97 with Z3.
 - The figure of the rules (`rules-frequency.pdf`, under version control as an input of the paper) is
-  `python3 scripts/rules.py --tools cuvee.teq05326`, from the run of Cuvée without Z3; the numbers of
+  `python3 scripts/rules.py --tools cuvee.zen05329`, from the run of Cuvée without Z3; the numbers of
   its paragraph are those of `rules.csv` (the totals) and `rules-unused.txt`.
 - The paper gives no timings and no counts of error statuses (non-termination, frontend, fallback).
 

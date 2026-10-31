@@ -52,7 +52,7 @@ Each loop is summarized by a \ac{TEQ}, which describes the sequences of values t
 the variables take in the iterations. A database of lemmas, proved in Lean, rewrites these equations into closed forms, such as counters, sums, and arrays filled with values.
 Goals that remain after rewriting are encoded in first-order logic and passed to Z3.
 \cuvee{} does not search for counterexamples: it reports a violation only when rewriting refutes a goal.
-It proves 219 safe tasks of ReachSafety-Arrays, against 68 for the best competing participant of
+It proves 221 safe tasks of ReachSafety-Arrays, against 68 for the best competing participant of
 SV-COMP~2026 in the official results, and it reports no wrong results, also with the fallback to Z3.
 
 \emph{Note:} This paper was generated with AI; see the AI Declaration. Its purpose is only to preview
@@ -159,9 +159,9 @@ It also uses the context of each update, such as $0 \le k < n$ and the iteration
 applies to all loops that share its pattern, regardless of the names, order, and number of the other
 variables.
 
-Figure~\ref{fig:rules} shows how often the rules are used. Of the 459 tasks that \cuvee{} proves without
-Z3, four rules, those about the counter of the iterations, occur in more than half, while 80 rules occur in
-at most three tasks and 37 in a single one; 177 of the 279 lemmas of the database are used.
+Figure~\ref{fig:rules} shows how often the rules are used. Of the 476 tasks that \cuvee{} proves without
+Z3, four rules, those about the counter of the iterations, occur in more than half, while 78 rules occur in
+at most three tasks and 34 in a single one; 177 of the 279 lemmas of the database are used.
 
 \begin{figure}[t]
 \centering
@@ -199,9 +199,9 @@ Table~\ref{tab:results} compares \cuvee{} with five participants of SV-COMP~2026
 ReachSafety-Arrays (440 tasks, 320 safe) and ReachSafety-Loops (764 tasks, 555 safe). The results of
 the other tools are taken literally from the official results of SV-COMP~2026~\cite{svcomp26}, which
 count a result as correct only if its witness is confirmed. AISE did not participate in
-ReachSafety-Arrays. The results of \cuvee{}~0.53.26 were obtained with BenchExec~\cite{benchexec}, with the options of
-SV-COMP (\code{-svcomp}, all modules of the lemma database), on an AMD Ryzen~7 PRO~5750G with 120\,s of CPU
-time, 7\,GB of memory, and 1 core per run, far less than the 900\,s, 15\,GB, and 4 cores of SV-COMP.
+ReachSafety-Arrays. The results of \cuvee{}~0.53.29 were obtained with BenchExec~\cite{benchexec}, with the options of
+SV-COMP (\code{-svcomp}, all modules of the lemma database), on an AMD Ryzen~7 PRO~5750G with 900\,s of CPU
+time as in SV-COMP, but 7\,GB of memory and 1 core per run instead of 15\,GB and 4 cores.
 \cuvee{} writes witnesses, but without invariants or values for now, so its results are not confirmed, and
 the table gives no scores.
 
@@ -216,13 +216,13 @@ results. Scores are not given, since the results of \cuvee{} are not confirmed b
 & \cuvee{} & \cuvee{}+Z3 & Symbiotic & AISE & UAutom. & CPAchecker & Korn \\
 \midrule
 \multicolumn{8}{l}{\emph{ReachSafety-Arrays}} \\
-\quad correct true  & 212 & \textbf{219} & 68 & -- & 11 & 4 & 34 \\
+\quad correct true  & 215 & \textbf{221} & 68 & -- & 11 & 4 & 34 \\
 \quad correct false & 63 & 63 & 79 & -- & 67 & 51 & \textbf{84} \\
 \quad wrong & 0 & 0 & 0 & -- & 0 & 0 & 0 \\
 \midrule
 \multicolumn{8}{l}{\emph{ReachSafety-Loops}} \\
-\quad correct true  & 247 & 258 & 364 & \textbf{405} & 365 & 338 & 294 \\
-\quad correct false & 37 & 33 & 156 & 172 & 122 & 133 & \textbf{174} \\
+\quad correct true  & 261 & 282 & 364 & \textbf{405} & 365 & 338 & 294 \\
+\quad correct false & 37 & 34 & 156 & 172 & 122 & 133 & \textbf{174} \\
 \quad wrong & 0 & 0 & 0 & 0 & 0 & 1 & 1 \\
 \bottomrule
 \end{tabular}
@@ -231,7 +231,7 @@ results. Scores are not given, since the results of \cuvee{} are not confirmed b
 \paragraph{Strengths.}
 \begin{itemize}
 \item \emph{Arrays of unbounded size.} \cuvee{} proves more safe tasks of ReachSafety-Arrays than any other
-  tool in the table: 219 with Z3 and 212 without, compared with 68 for the next tool. Most of them fill
+  tool in the table: 221 with Z3 and 215 without, compared with 68 for the next tool. Most of them fill
   arrays with values that depend on the position or on earlier values, and their sizes are symbolic. The
   summaries do not depend on the number of iterations, so large or symbolic bounds do not matter.
 \item \emph{No wrong results.} \cuvee{} reports no wrong result on all tasks, with or without the
@@ -241,7 +241,7 @@ results. Scores are not given, since the results of \cuvee{} are not confirmed b
 \item \emph{Explanations.} With \code{-rules}, \cuvee{} reports the lemmas that each proof uses, and
   a residual goal points to the lemma that is missing.
 \item \emph{Incremental.} Rewriting also simplifies goals that it does not close. The remaining goals are
-  often small enough for Z3: the fallback adds 7 proofs in Arrays and 11 in Loops, where rewriting
+  often small enough for Z3: the fallback adds 6 proofs in Arrays and 21 in Loops, where rewriting
   eliminates the loops and Z3 solves the remaining arithmetic, such as products of bounded variables.
 \end{itemize}
 
@@ -250,7 +250,7 @@ results. Scores are not given, since the results of \cuvee{} are not confirmed b
 \item \emph{Few violations.} \cuvee{} does not search for counterexamples. It reports \emph{false} only
   if rewriting refutes a goal, without an abstraction on the way; a model of Z3 for a lowered goal is no
   counterexample, since the lowering generalizes. Thus it reports only 100 of the 329 unsafe tasks of both
-  categories, and 96 with Z3, which uses up the time of some of them. Its witnesses carry no invariants
+  categories, and 97 with Z3, which uses up the time of some of them. Its witnesses carry no invariants
   and no values of a violation yet. In the official scoring, its results would therefore count as
   unconfirmed.
 \item \emph{Machine integers.} Signed integers are mathematical integers, since their overflow is
@@ -259,7 +259,7 @@ results. Scores are not given, since the results of \cuvee{} are not confirmed b
 \item \emph{Coverage of the database.} A loop is summarized only if the database has a lemma for its shape.
   Loops whose summary needs only partial facts, such as bounds, minima, or maxima under conditional
   updates, are often not closed. In Loops, many tasks need nonlinear invariants, such as
-  \code{nla-digbench}, or their loops are state machines. Here \cuvee{} without Z3 proves only 247 tasks,
+  \code{nla-digbench}, or their loops are state machines. Here \cuvee{} without Z3 proves only 261 tasks,
   while the other tools prove 294 to 405. Each lemma fixes the shape of its left-hand side, so a loop that
   writes $s$ adjacent cells per iteration requires a fold for each $s$ (the database has them for
   $s \le 5$). Rewriting may also
