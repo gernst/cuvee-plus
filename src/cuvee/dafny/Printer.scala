@@ -7,6 +7,8 @@ import cuvee.core._
 import cuvee.smtlib._
 import cuvee.core.Attrs
 import cuvee.sexpr
+import cuvee.pipe.Printer.width
+import cuvee.pipe.Printer.unicode
 
 import easyprint.Doc
 import easyprint.Doc._
@@ -22,17 +24,27 @@ object Printer extends cuvee.pipe.Printer:
   val untranslate =
     Grammar.translate.map(_.swap)
 
-  // indexed names are printed with the index as unicode subscript, e.g. a₃;
+  // indexed names with the index as unicode subscript, e.g. a₃, with -no-unicode after $ as in SMT-LIB, e.g. a$3,
+  // also the subscripts inside names, e.g. tuple$2_0 for the selector tuple₂_0 of the parser, and placeholders
+  // spelled omega, e.g. omega$3 for ω₃, which is not parsed back
+  def mangle(name: Name): String =
+    if unicode then name.subscripted
+    else
+      val base = if Prop.isPlaceholder(name) then "omega" else name.name
+      val base_ = "[₀-₉]+".r.replaceAllIn(base, digits => "\\$" + digits.matched.map(digit => Name.subscripts.indexOf(digit)).mkString)
+      Name(base_, name.index).indexed
+
+  // the other names are printed by mangle;
   // names that are neither identifiers nor operators are escaped by backticks, which Dafny does not have,
   // e.g. the instances `length<Int>` of Monomorph
   def name(name: Name): String =
     val name_ =
       name match
-        case Name(name, None) =>
-          untranslate.getOrElse(name, name)
+        case Name(base, None) if untranslate.contains(base) =>
+          untranslate(base)
 
         case _ =>
-          name.subscripted
+          mangle(name)
 
     if identifier.matches(name_) || Grammar.prefix_ops.contains(name_) || Grammar.infix_ops.contains(name_)
     then name_
@@ -1037,8 +1049,8 @@ object Printer extends cuvee.pipe.Printer:
 
         Group(args_.head ~ Nest(2, concat(args_.tail.map(line ~ text(op) ~~ _))))
 
-      // all but the last element of a trace
-      case Butlast(arg) =>
+      // all but the last element of a trace, with -no-unicode by its function name, butlast(S), as an application below
+      case Butlast(arg) if unicode =>
         text("⌊") ~ doc(arg) ~ text("⌋")
 
       case App(fun, _, _, Nil) =>

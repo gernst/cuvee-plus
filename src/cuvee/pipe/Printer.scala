@@ -5,9 +5,6 @@ import scala.annotation.targetName
 import cuvee.core._
 
 trait Printer:
-  // the width of the lines that the output is laid out for, set by -linewidth (see Config)
-  var width = 80
-
   def lines(res: Result): List[String]
   def lines(cmd: Cmd): List[String]
   def lines(typ: Type): List[String]
@@ -35,6 +32,13 @@ trait Printer:
     yield line
 
 object Printer:
+  // the width of the lines that the output is laid out for, set by -linewidth (see Config)
+  var width = 80
+
+  // whether the printers of Dafny and Boogie use unicode, i.e., subscripts for indices (x₀), ⌊S⌋ for butlast(S),
+  // and ω for placeholders, cleared by -no-unicode (see Config)
+  var unicode = true
+
   object default extends Printer:
     def lines(res: Result) = List(res.toString)
     def lines(cmd: Cmd) = List(cmd.toString)

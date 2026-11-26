@@ -385,13 +385,18 @@ object Config:
       case (config, rest) =>
         (config.copy(quiet = true), rest)
 
-  // the printers are objects, all of which are set, such that the order of the options does not matter
+  // the settings of the printers are global (see pipe.Printer), such that the order of the options does not matter
   val linewidth =
     flag("-linewidth", "<n>", "lay out the output for lines of <n> characters (default 80)"):
       case (config, n :: rest) if n.toIntOption.exists(_ > 0) =>
-        for lang <- langs.values.toList :+ Lang.lean
-        do lang.printer.width = n.toInt
+        cuvee.pipe.Printer.width = n.toInt
         cuvee.sexpr.Printer.width = n.toInt
+        (config, rest)
+
+  val unicode =
+    flag("-no-unicode", "print Dafny and Boogie without unicode: indices as x$0 instead of x₀, butlast(S) instead of ⌊S⌋, omega$0 instead of ω₀ (which is not parsed back)"):
+      case (config, rest) =>
+        cuvee.pipe.Printer.unicode = false
         (config, rest)
 
   val print_ =
@@ -441,7 +446,7 @@ object Config:
   val groups = List(
     "input" -> List(arch, unbounded, entry_, include, hybrid),
     "transformations" -> List(implement, instrument, vcgen, teq, chc, flat, prove, steps_, slice, rules, fallback, split, monomorph, fuse),
-    "output" -> List(print_, quiet, linewidth, known_, output),
+    "output" -> List(print_, quiet, linewidth, unicode, known_, output),
     "solvers and answers" -> List(z3, cvc5, timeout_, witness),
     "debugging" -> List(debug_)
   )
@@ -505,7 +510,7 @@ object Config:
     println("    print the version")
 
   // the version, also of the producer of witnesses (see yml.Witness)
-  val release = "0.53.29"
+  val release = "0.53.30"
 
   def version() =
     println("Cuvée " + release)

@@ -52,9 +52,10 @@ object Expected:
     if Files.exists(path) then Files.readAllLines(path).asScala.toList else Nil
 
   // runs the command line `args` on `file` and returns the lines that stdout and stderr would show,
-  // i.e., the output and the reports, and the configuration; the width of the lines is the default one of a new run,
-  // since the printers keep it globally (see Config.linewidth)
+  // i.e., the output and the reports, and the configuration; the width of the lines and the unicode of the printers
+  // are the defaults of a new run, since the printers keep them globally (see Config.linewidth and Config.unicode)
   def run(args: List[String], file: Path): (List[String], List[String], Config) =
+    cuvee.pipe.Printer.unicode = true
     val out = new ByteArrayOutputStream
     val err = new ByteArrayOutputStream
     val default = Config.default.copy(stdout = new PrintStream(out, true, UTF_8), stderr = new PrintStream(err, true, UTF_8))

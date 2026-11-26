@@ -7,6 +7,7 @@ import cuvee.core._
 import cuvee.smtlib._
 import cuvee.core.Attrs
 import cuvee.sexpr
+import cuvee.pipe.Printer.width
 
 import easyprint.Doc
 import easyprint.Doc._

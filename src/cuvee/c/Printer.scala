@@ -4,6 +4,7 @@ import util.Name
 import cuvee.Error
 import cuvee.sexpr
 import cuvee.core._
+import cuvee.pipe.Printer.width
 
 import easyprint.Doc
 import easyprint.Doc._

@@ -1,0 +1,28 @@
+type Trace<a$0>
+
+type List<a$0>
+
+function butlast<a$0>(x$0: Trace<a$0>): List<a$0>
+
+function current<a$0>(x$0: Trace<a$0>): a$0
+
+function first<a$0, a$1>(p$0: (a$0, a$1)): a$0 {
+  tuple$2_0(p$0)
+}
+
+lemma swap(K: List<int>, S: Trace<(int, bool)>, T: Trace<int>)
+  requires
+    S
+      == trace(0, true,
+               for K
+               do x$0, b$0, k$0 ::
+                 case b$0 => x$0 + k$0 case !b$0 => x$0,
+                 !b$0)
+  ensures 0 <= current(S).0
+  ensures
+    invs(for K, butlast(S).0, butlast(S).1, butlast(T)
+         check k$0, y$0, c$0, t$0 ::
+           c$0 || 0 <= y$0 + t$0)
+
+goal forall x$1: int :: omega$3(x$1) ==> next omega$3(x$1)
+

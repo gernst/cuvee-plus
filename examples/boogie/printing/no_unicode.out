@@ -1,0 +1,24 @@
+data tuple$2<a$0, a$1>
+  = tuple$2(tuple$2_0: a$0, tuple$2_1: a$1);
+
+type Trace<a$0>;
+
+type List<a$0>;
+
+function butlast<a$0>(x$0: Trace<a$0>): List<a$0>;
+
+function current<a$0>(x$0: Trace<a$0>): a$0;
+
+function swap(K: List<int>, S: Trace<tuple$2<int, bool>>, T: Trace<int>): bool {
+  S
+    == trace(0, true,
+             for K
+             do x$0, b$0, k$0 ::
+               case b$0 => x$0 + k$0 case !b$0 => x$0,
+               !b$0)
+    ==> 0 <= current(S).0
+      && all(for K, butlast(S).0, butlast(S).1, butlast(T)
+             check k$0, y$0, c$0, t$0 ::
+               c$0 || 0 <= y$0 + t$0)
+}
+
