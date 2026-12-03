@@ -14,7 +14,7 @@ import cuvee.prove.Normalize
 // the bound variables of universal quantifiers are moved into the context;
 // antecedents are decomposed as well: conjunctions are flattened, negations are pushed inwards,
 // existential quantifiers bind their variables in the context,
-// and disjunctions and if-then-else are split into cases;
+// and disjunctions, negated conjunctions, and if-then-else are split into cases;
 // obligations that are true, e.g. those with false among the antecedents
 // or with a succedent that is also an antecedent, are dropped, as are duplicates;
 // beforehand, if-then-else and choices are lifted out of the terms of atoms (see Normalize.lift and
@@ -120,6 +120,10 @@ object Split extends Transform:
 
       case Not(Or(phis)) :: rest =>
         assume(phis.map(Not(_)) ++ rest, todo, bound, ant, suc)
+
+      // de morgan, split into cases like a disjunction
+      case Not(And(phis)) :: rest =>
+        assume(Or(phis.map(Not(_))) :: rest, todo, bound, ant, suc)
 
       case Not(Ex(xs, body)) :: rest =>
         assume(All(xs, Not(body)) :: rest, todo, bound, ant, suc)
