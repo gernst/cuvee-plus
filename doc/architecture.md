@@ -68,7 +68,7 @@ transformation and any output.
    (`Sink.known`); further sinks, e.g. of tests, are behind the filter and
    see what the receiver sees. The solver sink passes all other declarations
    without attributes, e.g. those of `{:ho}`, which a solver may reject, and
-   the assertions with their attributes `:named` and `:pattern` only. `Monomorph` keeps the polymorphic functions of
+   the assertions with their attributes `:named`, `:pattern`, and `:qid` only. `Monomorph` keeps the polymorphic functions of
    `config.output.features`. `-known <features>` adds features to those of
    the output, e.g. `-print c -known dfy,teq,rw` prints the program of a
    Dafny file without its logic: `teq` keeps the declarations and lemmas of
@@ -426,7 +426,14 @@ placeholders `ω₃(x)` of printed verification conditions. `!` binds tighter, s
 `!always p` is an error and must be written `!(always p)`.
 
 The SMT-LIB frontend is an exception: it reads s-expressions with the shared
-`sexpr` scanner and turns them into core directly. The C frontend is another:
+`sexpr` scanner and turns them into core directly. Annotations inside terms,
+`(! e :weight 0)`, are discarded, except the patterns of a quantifier at the
+top of an assertion, `(assert (forall (xs) (! body :pattern (t ...))))`,
+which become attributes `:pattern` of the assertion (`Parser.assertion`),
+printed back into the quantifier (`Printer.asserted`), and which `-prove`
+takes for `:rw` and `:fw` (doc/prove.md, "Rewriting"), and its `:qid`, kept
+alike as an attribute of its own, not `:named`, which names the rules for
+`-rules` and `-debug` (`Rule.name`). The C frontend is another:
 it starts from its own prelude (`resources/cuvee/c/prelude.bpl`, in Boogie),
 which declares the core theory with arithmetic on `Int` only, arrays, and the
 background theory of C: the bit operations `&`, `|`, `^`, `~` and shifts by

@@ -1,0 +1,86 @@
+(declare-sort U 0)
+
+(declare-fun box (Int) U)
+
+(declare-fun unbox (U) Int)
+
+(declare-fun lit (Int) Int)
+
+(declare-fun len (U) Int)
+
+(declare-fun ok (U) Bool)
+
+(declare-fun good (U) Bool)
+
+(declare-fun succ (U U) Bool)
+
+(declare-fun alloc (U U) Bool)
+
+(declare-const a Int)
+
+(declare-const b U)
+
+(declare-const c U)
+
+(declare-const h U)
+
+(declare-const k U)
+
+(declare-const o U)
+
+(assert
+  (forall
+    ((x Int))
+    (!
+      (= (unbox (box x)) x)
+      :pattern
+      ((box x))
+      :qid
+      |cast:box|)))
+
+(assert
+  (forall
+    ((x Int))
+    (! (= x (lit x)) :qid lit :pattern ((lit x)))))
+
+(assert
+  (forall
+    ((x Int))
+    (!
+      (not
+        (succ (box x) (box x)))
+      :pattern
+      ((succ (box x) (box x))))))
+
+(assert
+  (forall
+    ((u U))
+    (! (<= 0 (len u)) :pattern ((len u)))))
+
+(assert
+  (forall
+    ((u U))
+    (! (=> (good u) (ok u)) :pattern ((good u)))))
+
+(assert
+  (forall
+    ((h1 U) (k1 U) (o1 U))
+    (!
+      (=>
+        (succ h1 k1)
+        (=> (alloc h1 o1) (alloc k1 o1)))
+      :pattern
+      ((succ h1 k1) (alloc h1 o1)))))
+
+(assert false)
+
+(set-info
+  :used
+  ((|cast:box| 1) (lit 1)))
+
+(assert false)
+
+(assert false)
+
+(assert false)
+

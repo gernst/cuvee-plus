@@ -1,0 +1,590 @@
+info {:smt-lib-version 2.6}
+
+option {:auto_config false}
+
+option {:type_check true}
+
+option {:smt.qi.eager_threshold 44}
+
+option {:smt.delay_units true}
+
+option {:model_evaluator.completion true}
+
+option {:model.completion true}
+
+option {:model.compact false}
+
+option {:smt.case_split 3}
+
+option {:smt.mbqi false}
+
+option {:model.v2 true}
+
+option {:pp.bv_literals false}
+
+option {:smt.arith.solver 2}
+
+info {:category "industrial"}
+
+type `T@U`
+
+type `T@T`
+
+function real_pow(x₀: real, x₁: real): real
+
+function UOrdering2(x₀: `T@U`, x₁: `T@U`): bool
+
+function UOrdering3(x₀: `T@T`, x₁: `T@U`, x₂: `T@U`): bool
+
+function tickleBool(x₀: bool): bool
+
+axiom tickleBool(true) && tickleBool(false)
+
+const TInt: `T@U`
+
+const TagInt: `T@U`
+
+const alloc: `T@U`
+
+const `Tagclass._System.array?`: `T@U`
+
+const `Tagclass._System.array`: `T@U`
+
+const tytagFamily$array: `T@U`
+
+function Ctor(x₀: `T@T`): int
+
+const boolType: `T@T`
+
+const intType: `T@T`
+
+const realType: `T@T`
+
+function bool_2_U(x₀: bool): `T@U`
+
+function U_2_bool(x₀: `T@U`): bool
+
+function int_2_U(x₀: int): `T@U`
+
+function U_2_int(x₀: `T@U`): int
+
+function real_2_U(x₀: real): `T@U`
+
+function U_2_real(x₀: `T@U`): real
+
+function FDim(x₀: `T@U`): int
+
+function Tag(x₀: `T@U`): `T@U`
+
+function `_System.array.Length`(x₀: `T@U`): int
+
+function `Tclass._System.array?`(x₀: `T@U`): `T@U`
+
+const null: `T@U`
+
+function dtype(x₀: `T@U`): `T@U`
+
+function `$Is`(x₀: `T@T`, x₁: `T@U`, x₂: `T@U`): bool
+
+function `$IsAlloc`(x₀: `T@T`, x₁: `T@U`, x₂: `T@U`, x₃: `T@U`): bool
+
+const refType: `T@T`
+
+function `Tclass._System.array`(x₀: `T@U`): `T@U`
+
+function `$Unbox`(x₀: `T@T`, x₁: `T@U`): `T@U`
+
+function MapType0Select(x₀: `T@T`, x₁: `T@T`, x₂: `T@U`, x₃: `T@U`): `T@U`
+
+const FieldType: `T@T`
+
+const BoxType: `T@T`
+
+function MapType0Type(x₀: `T@T`, x₁: `T@T`): `T@T`
+
+function MapType0Store(x₀: `T@T`, x₁: `T@T`, x₂: `T@U`, x₃: `T@U`,
+                       x₄: `T@U`): `T@U`
+
+function MapType0TypeInv0(x₀: `T@T`): `T@T`
+
+function MapType0TypeInv1(x₀: `T@T`): `T@T`
+
+function `$HeapSucc`(x₀: `T@U`, x₁: `T@U`): bool
+
+function LitInt(x₀: int): int
+
+function Lit(x₀: `T@T`, x₁: `T@U`): `T@U`
+
+function IndexField(x₀: int): `T@U`
+
+function `$IsGoodHeap`(x₀: `T@U`): bool
+
+function `$IsAllocBox`(x₀: `T@U`, x₁: `T@U`, x₂: `T@U`): bool
+
+function `$Box`(x₀: `T@T`, x₁: `T@U`): `T@U`
+
+function TagFamily(x₀: `T@U`): `T@U`
+
+function `$IsBox`(x₀: `T@U`, x₁: `T@U`): bool
+
+function IndexField_Inverse(x₀: `T@U`): int
+
+function `Tclass._System.array?_0`(x₀: `T@U`): `T@U`
+
+function `Tclass._System.array_0`(x₀: `T@U`): `T@U`
+
+function MapType1Select(x₀: `T@T`, x₁: `T@T`, x₂: `T@T`, x₃: `T@U`, x₄: `T@U`,
+                        x₅: `T@U`): `T@U`
+
+function lambda#0(x₀: `T@U`, x₁: `T@U`, x₂: `T@U`, x₃: bool): `T@U`
+
+function MapType1Store(x₀: `T@T`, x₁: `T@T`, x₂: `T@T`, x₃: `T@U`, x₄: `T@U`,
+                       x₅: `T@U`, x₆: `T@U`): `T@U`
+
+axiom
+  Ctor(boolType) == 0
+    && Ctor(intType) == 1
+    && Ctor(realType) == 2
+    && (forall arg0: bool :: U_2_bool(bool_2_U(arg0)) == arg0)
+    && (forall x: `T@U` :: bool_2_U(U_2_bool(x)) == x)
+    && (forall `arg0@@0`: int :: U_2_int(int_2_U(`arg0@@0`)) == `arg0@@0`)
+    && (forall `x@@0`: `T@U` :: int_2_U(U_2_int(`x@@0`)) == `x@@0`)
+    && (forall `arg0@@1`: real :: U_2_real(real_2_U(`arg0@@1`)) == `arg0@@1`)
+    && (forall `x@@1`: `T@U` :: real_2_U(U_2_real(`x@@1`)) == `x@@1`)
+
+axiom
+  TInt != TagInt
+    && TInt != alloc
+    && TInt != `Tagclass._System.array?`
+    && TInt != `Tagclass._System.array`
+    && TInt != tytagFamily$array
+    && TagInt != alloc
+    && TagInt != `Tagclass._System.array?`
+    && TagInt != `Tagclass._System.array`
+    && TagInt != tytagFamily$array
+    && alloc != `Tagclass._System.array?`
+    && alloc != `Tagclass._System.array`
+    && alloc != tytagFamily$array
+    && `Tagclass._System.array?` != `Tagclass._System.array`
+    && `Tagclass._System.array?` != tytagFamily$array
+    && `Tagclass._System.array` != tytagFamily$array
+
+axiom FDim(alloc) == 0
+
+axiom Tag(TInt) == TagInt
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `_System.array.Length`(`$o`),
+  `Tclass._System.array?`(`_System.array$arg`)}
+  forall `_System.array$arg`: `T@U`, `$o`: `T@U` ::
+    (`$o` != null || !true)
+      && dtype(`$o`) == `Tclass._System.array?`(`_System.array$arg`)
+      ==> `$Is`(intType, int_2_U(`_System.array.Length`(`$o`)), TInt)
+
+axiom Ctor(refType) == 3
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `$IsAlloc`(refType, c#0, `Tclass._System.array`(`_System.array$arg@@0`),
+             `$h`)}
+  forall `_System.array$arg@@0`: `T@U`, c#0: `T@U`, `$h`: `T@U` ::
+    `$IsAlloc`(refType, c#0, `Tclass._System.array`(`_System.array$arg@@0`),
+               `$h`)
+      == `$IsAlloc`(refType, c#0,
+                    `Tclass._System.array?`(`_System.array$arg@@0`), `$h`)
+
+axiom
+  (forall t0: `T@T`, t1: `T@T`, val: `T@U`, m: `T@U`, x0: `T@U` ::
+     MapType0Select(t0, t1, MapType0Store(t0, t1, m, x0, val), x0) == val)
+    && (forall u0: `T@T`, u1: `T@T`, `val@@0`: `T@U`, `m@@0`: `T@U`,
+               `x0@@0`: `T@U`, y0: `T@U` ::
+          `x0@@0` == y0
+            || MapType0Select(u0, u1, MapType0Store(u0, u1, `m@@0`, `x0@@0`,
+                                                    `val@@0`), y0)
+              == MapType0Select(u0, u1, `m@@0`, y0))
+    && Ctor(FieldType) == 4
+    && Ctor(BoxType) == 5
+    && (forall `arg0@@2`: `T@T`, arg1: `T@T` ::
+          Ctor(MapType0Type(`arg0@@2`, arg1)) == 6)
+    && (forall `arg0@@3`: `T@T`, `arg1@@0`: `T@T` ::
+          MapType0TypeInv0(MapType0Type(`arg0@@3`, `arg1@@0`)) == `arg0@@3`)
+    && (forall `arg0@@4`: `T@T`, `arg1@@1`: `T@T` ::
+          MapType0TypeInv1(MapType0Type(`arg0@@4`, `arg1@@1`)) == `arg1@@1`)
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `$IsAlloc`(refType, `$o@@0`, `Tclass._System.array?`(`_System.array$arg@@1`),
+             `$h@@0`)}
+  forall `_System.array$arg@@1`: `T@U`, `$o@@0`: `T@U`, `$h@@0`: `T@U` ::
+    `$IsAlloc`(refType, `$o@@0`,
+               `Tclass._System.array?`(`_System.array$arg@@1`), `$h@@0`)
+      == (`$o@@0` == null
+            || U_2_bool(`$Unbox`(boolType, MapType0Select(FieldType, BoxType,
+                                                          MapType0Select(refType,
+                                                                         MapType0Type(FieldType,
+                                                                                      BoxType),
+                                                                         `$h@@0`,
+                                                                         `$o@@0`),
+                                                          alloc))))
+
+axiom {:qid |DafnyPreludebpl.625:15|} {:pattern `$HeapSucc`(h, k)}
+  forall h: `T@U`, k: `T@U` ::
+    `$HeapSucc`(h, k)
+      ==> (forall o: `T@U` ::
+             U_2_bool(`$Unbox`(boolType, MapType0Select(FieldType, BoxType,
+                                                        MapType0Select(refType,
+                                                                       MapType0Type(FieldType,
+                                                                                    BoxType),
+                                                                       h, o),
+                                                        alloc)))
+               ==> U_2_bool(`$Unbox`(boolType, MapType0Select(FieldType,
+                                                              BoxType,
+                                                              MapType0Select(refType,
+                                                                             MapType0Type(FieldType,
+                                                                                          BoxType),
+                                                                             k,
+                                                                             o),
+                                                              alloc))))
+
+axiom {:qid |DafnyPreludebpl.112:29|} {:pattern LitInt(`x@@2`)}
+  forall `x@@2`: int :: LitInt(`x@@2`) == `x@@2`
+
+axiom {:qid |DafnyPreludebpl.106:29|} {:pattern Lit(T, `x@@3`)}
+  forall `x@@3`: `T@U`, T: `T@T` :: Lit(T, `x@@3`) == `x@@3`
+
+axiom {:qid |unknown.0:0|} {:pattern
+  MapType0Select(FieldType, BoxType, MapType0Select(refType,
+                                                    MapType0Type(FieldType,
+                                                                 BoxType),
+                                                    `$h@@1`, `$o@@1`),
+                 IndexField(`$i0`)),
+  `Tclass._System.array?`(`_System.array$arg@@2`)}
+  forall `_System.array$arg@@2`: `T@U`, `$h@@1`: `T@U`, `$o@@1`: `T@U`,
+         `$i0`: int ::
+    `$IsGoodHeap`(`$h@@1`)
+      && ((`$o@@1` != null || !true)
+            && dtype(`$o@@1`)
+              == `Tclass._System.array?`(`_System.array$arg@@2`))
+      && 0 <= `$i0` < `_System.array.Length`(`$o@@1`)
+      && U_2_bool(`$Unbox`(boolType, MapType0Select(FieldType, BoxType,
+                                                    MapType0Select(refType,
+                                                                   MapType0Type(FieldType,
+                                                                                BoxType),
+                                                                   `$h@@1`,
+                                                                   `$o@@1`),
+                                                    alloc)))
+      ==> `$IsAllocBox`(MapType0Select(FieldType, BoxType,
+                                       MapType0Select(refType,
+                                                      MapType0Type(FieldType,
+                                                                   BoxType),
+                                                      `$h@@1`, `$o@@1`),
+                                       IndexField(`$i0`)),
+                        `_System.array$arg@@2`, `$h@@1`)
+
+axiom {:qid |DafnyPreludebpl.191:18|} {:pattern `$Unbox`(`T@@0`, `x@@4`)}
+  forall `x@@4`: `T@U`, `T@@0`: `T@T` ::
+    `$Box`(`T@@0`, `$Unbox`(`T@@0`, `x@@4`)) == `x@@4`
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `$Is`(refType, `c#0@@0`,
+        `Tclass._System.array`(`_System.array$arg@@3`))} {:pattern
+  `$Is`(refType, `c#0@@0`, `Tclass._System.array?`(`_System.array$arg@@3`))}
+  forall `_System.array$arg@@3`: `T@U`, `c#0@@0`: `T@U` ::
+    `$Is`(refType, `c#0@@0`, `Tclass._System.array`(`_System.array$arg@@3`))
+      == (`$Is`(refType, `c#0@@0`,
+                `Tclass._System.array?`(`_System.array$arg@@3`))
+            && (`c#0@@0` != null || !true))
+
+axiom {:qid |DafnyPreludebpl.240:18|} {:pattern
+  `$IsAllocBox`(`$Box`(`T@@1`, v), t, `h@@0`)}
+  forall v: `T@U`, t: `T@U`, `h@@0`: `T@U`, `T@@1`: `T@T` ::
+    `$IsAllocBox`(`$Box`(`T@@1`, v), t, `h@@0`)
+      == `$IsAlloc`(`T@@1`, v, t, `h@@0`)
+
+axiom {:qid |DafnyPreludebpl.573:15|} {:pattern
+  `$HeapSucc`(`h@@1`, `k@@0`),
+  `$IsAllocBox`(bx, `t@@0`, `h@@1`)}
+  forall `h@@1`: `T@U`, `k@@0`: `T@U`, bx: `T@U`, `t@@0`: `T@U` ::
+    `$HeapSucc`(`h@@1`, `k@@0`)
+      ==> `$IsAllocBox`(bx, `t@@0`, `h@@1`)
+      ==> `$IsAllocBox`(bx, `t@@0`, `k@@0`)
+
+axiom {:qid |DafnyPreludebpl.570:18|} {:pattern
+  `$HeapSucc`(`h@@2`, `k@@1`),
+  `$IsAlloc`(`T@@2`, `v@@0`, `t@@1`, `h@@2`)}
+  forall `h@@2`: `T@U`, `k@@1`: `T@U`, `v@@0`: `T@U`, `t@@1`: `T@U`,
+         `T@@2`: `T@T` ::
+    `$HeapSucc`(`h@@2`, `k@@1`)
+      ==> `$IsAlloc`(`T@@2`, `v@@0`, `t@@1`, `h@@2`)
+      ==> `$IsAlloc`(`T@@2`, `v@@0`, `t@@1`, `k@@1`)
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `Tclass._System.array?`(`_System.array$arg@@4`)}
+  forall `_System.array$arg@@4`: `T@U` ::
+    Tag(`Tclass._System.array?`(`_System.array$arg@@4`))
+      == `Tagclass._System.array?`
+      && TagFamily(`Tclass._System.array?`(`_System.array$arg@@4`))
+        == tytagFamily$array
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `Tclass._System.array`(`_System.array$arg@@5`)}
+  forall `_System.array$arg@@5`: `T@U` ::
+    Tag(`Tclass._System.array`(`_System.array$arg@@5`))
+      == `Tagclass._System.array`
+      && TagFamily(`Tclass._System.array`(`_System.array$arg@@5`))
+        == tytagFamily$array
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `$Is`(refType, `$o@@2`, `Tclass._System.array?`(`_System.array$arg@@6`))}
+  forall `_System.array$arg@@6`: `T@U`, `$o@@2`: `T@U` ::
+    `$Is`(refType, `$o@@2`, `Tclass._System.array?`(`_System.array$arg@@6`))
+      == (`$o@@2` == null
+            || dtype(`$o@@2`)
+              == `Tclass._System.array?`(`_System.array$arg@@6`))
+
+axiom {:qid |DafnyPreludebpl.623:15|} {:pattern
+  `$HeapSucc`(a, b),
+  `$HeapSucc`(b, c)}
+  forall a: `T@U`, b: `T@U`, c: `T@U` ::
+    a != c || !true
+      ==> `$HeapSucc`(a, b) && `$HeapSucc`(b, c)
+      ==> `$HeapSucc`(a, c)
+
+axiom {:qid |DafnyPreludebpl.199:15|} {:pattern `$IsBox`(`bx@@0`, TInt)}
+  forall `bx@@0`: `T@U` ::
+    `$IsBox`(`bx@@0`, TInt)
+      ==> `$Box`(intType, `$Unbox`(intType, `bx@@0`)) == `bx@@0`
+        && `$Is`(intType, `$Unbox`(intType, `bx@@0`), TInt)
+
+axiom {:qid |DafnyPreludebpl.237:18|} {:pattern
+  `$IsBox`(`$Box`(`T@@3`, `v@@1`), `t@@2`)}
+  forall `v@@1`: `T@U`, `t@@2`: `T@U`, `T@@3`: `T@T` ::
+    `$IsBox`(`$Box`(`T@@3`, `v@@1`), `t@@2`) == `$Is`(`T@@3`, `v@@1`, `t@@2`)
+
+axiom {:qid |DafnyPreludebpl.588:15|} {:pattern `_System.array.Length`(`o@@0`)}
+  forall `o@@0`: `T@U` :: 0 <= `_System.array.Length`(`o@@0`)
+
+axiom {:qid |DafnyPreludebpl.531:15|} {:pattern IndexField(i)}
+  forall i: int :: FDim(IndexField(i)) == 1
+
+axiom {:qid |DafnyPreludebpl.533:15|} {:pattern IndexField(`i@@0`)}
+  forall `i@@0`: int :: IndexField_Inverse(IndexField(`i@@0`)) == `i@@0`
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `Tclass._System.array?`(`_System.array$arg@@7`)}
+  forall `_System.array$arg@@7`: `T@U` ::
+    `Tclass._System.array?_0`(`Tclass._System.array?`(`_System.array$arg@@7`))
+      == `_System.array$arg@@7`
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `Tclass._System.array`(`_System.array$arg@@8`)}
+  forall `_System.array$arg@@8`: `T@U` ::
+    `Tclass._System.array_0`(`Tclass._System.array`(`_System.array$arg@@8`))
+      == `_System.array$arg@@8`
+
+axiom {:qid |DafnyPreludebpl.190:18|} {:pattern `$Box`(`T@@4`, `x@@5`)}
+  forall `x@@5`: `T@U`, `T@@4`: `T@T` ::
+    `$Unbox`(`T@@4`, `$Box`(`T@@4`, `x@@5`)) == `x@@5`
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `_System.array.Length`(`$o@@3`),
+  `$Unbox`(boolType, MapType0Select(FieldType, BoxType, MapType0Select(refType,
+                                                                       MapType0Type(FieldType,
+                                                                                    BoxType),
+                                                                       `$h@@2`,
+                                                                       `$o@@3`),
+                                    alloc)),
+  `Tclass._System.array?`(`_System.array$arg@@9`)}
+  forall `_System.array$arg@@9`: `T@U`, `$h@@2`: `T@U`, `$o@@3`: `T@U` ::
+    `$IsGoodHeap`(`$h@@2`)
+      && ((`$o@@3` != null || !true)
+            && dtype(`$o@@3`)
+              == `Tclass._System.array?`(`_System.array$arg@@9`))
+      && U_2_bool(`$Unbox`(boolType, MapType0Select(FieldType, BoxType,
+                                                    MapType0Select(refType,
+                                                                   MapType0Type(FieldType,
+                                                                                BoxType),
+                                                                   `$h@@2`,
+                                                                   `$o@@3`),
+                                                    alloc)))
+      ==> `$IsAlloc`(intType, int_2_U(`_System.array.Length`(`$o@@3`)), TInt,
+                     `$h@@2`)
+
+axiom {:qid |unknown.0:0|} {:pattern
+  MapType0Select(FieldType, BoxType, MapType0Select(refType,
+                                                    MapType0Type(FieldType,
+                                                                 BoxType),
+                                                    `$h@@3`, `$o@@4`),
+                 IndexField(`$i0@@0`)),
+  `Tclass._System.array?`(`_System.array$arg@@10`)}
+  forall `_System.array$arg@@10`: `T@U`, `$h@@3`: `T@U`, `$o@@4`: `T@U`,
+         `$i0@@0`: int ::
+    `$IsGoodHeap`(`$h@@3`)
+      && ((`$o@@4` != null || !true)
+            && dtype(`$o@@4`)
+              == `Tclass._System.array?`(`_System.array$arg@@10`))
+      && 0 <= `$i0@@0` < `_System.array.Length`(`$o@@4`)
+      ==> `$IsBox`(MapType0Select(FieldType, BoxType, MapType0Select(refType,
+                                                                     MapType0Type(FieldType,
+                                                                                  BoxType),
+                                                                     `$h@@3`,
+                                                                     `$o@@4`),
+                                  IndexField(`$i0@@0`)),
+                   `_System.array$arg@@10`)
+
+axiom
+  (forall `t0@@0`: `T@T`, `t1@@0`: `T@T`, t2: `T@T`, `val@@1`: `T@U`,
+          `m@@1`: `T@U`, `x0@@1`: `T@U`, x1: `T@U` ::
+     MapType1Select(`t0@@0`, `t1@@0`, t2, MapType1Store(`t0@@0`, `t1@@0`, t2,
+                                                        `m@@1`, `x0@@1`, x1,
+                                                        `val@@1`), `x0@@1`, x1)
+       == `val@@1`)
+    && (forall `u0@@0`: `T@T`, `u1@@0`: `T@T`, u2: `T@T`, `val@@2`: `T@U`,
+               `m@@2`: `T@U`, `x0@@2`: `T@U`, `x1@@0`: `T@U`, `y0@@0`: `T@U`,
+               y1: `T@U` ::
+          `x0@@2` == `y0@@0`
+            || MapType1Select(`u0@@0`, `u1@@0`, u2, MapType1Store(`u0@@0`,
+                                                                  `u1@@0`, u2,
+                                                                  `m@@2`,
+                                                                  `x0@@2`,
+                                                                  `x1@@0`,
+                                                                  `val@@2`),
+                              `y0@@0`, y1)
+              == MapType1Select(`u0@@0`, `u1@@0`, u2, `m@@2`, `y0@@0`, y1))
+    && (forall `u0@@1`: `T@T`, `u1@@1`: `T@T`, `u2@@0`: `T@T`, `val@@3`: `T@U`,
+               `m@@3`: `T@U`, `x0@@3`: `T@U`, `x1@@1`: `T@U`, `y0@@1`: `T@U`,
+               `y1@@0`: `T@U` ::
+          `x1@@1` == `y1@@0`
+            || MapType1Select(`u0@@1`, `u1@@1`, `u2@@0`, MapType1Store(`u0@@1`,
+                                                                       `u1@@1`,
+                                                                       `u2@@0`,
+                                                                       `m@@3`,
+                                                                       `x0@@3`,
+                                                                       `x1@@1`,
+                                                                       `val@@3`),
+                              `y0@@1`, `y1@@0`)
+              == MapType1Select(`u0@@1`, `u1@@1`, `u2@@0`, `m@@3`, `y0@@1`,
+                                `y1@@0`))
+
+axiom {:qid |DafnyPreludebpl.161:1|} {:pattern
+  MapType1Select(refType, FieldType, boolType, lambda#0(l#0, l#1, l#2, l#3),
+                 `$o@@5`, `$f`)}
+  forall l#0: `T@U`, l#1: `T@U`, l#2: `T@U`, l#3: bool, `$o@@5`: `T@U`,
+         `$f`: `T@U` ::
+    U_2_bool(MapType1Select(refType, FieldType, boolType, lambda#0(l#0, l#1,
+                                                                   l#2, l#3),
+                            `$o@@5`, `$f`))
+      == ((`$o@@5` != l#0 || !true)
+            && U_2_bool(`$Unbox`(boolType, MapType0Select(FieldType, BoxType,
+                                                          MapType0Select(refType,
+                                                                         MapType0Type(FieldType,
+                                                                                      BoxType),
+                                                                         l#1,
+                                                                         `$o@@5`),
+                                                          l#2)))
+            ==> l#3)
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `$IsBox`(`bx@@1`, `Tclass._System.array?`(`_System.array$arg@@11`))}
+  forall `_System.array$arg@@11`: `T@U`, `bx@@1`: `T@U` ::
+    `$IsBox`(`bx@@1`, `Tclass._System.array?`(`_System.array$arg@@11`))
+      ==> `$Box`(refType, `$Unbox`(refType, `bx@@1`)) == `bx@@1`
+        && `$Is`(refType, `$Unbox`(refType, `bx@@1`),
+                 `Tclass._System.array?`(`_System.array$arg@@11`))
+
+axiom {:qid |unknown.0:0|} {:pattern
+  `$IsBox`(`bx@@2`, `Tclass._System.array`(`_System.array$arg@@12`))}
+  forall `_System.array$arg@@12`: `T@U`, `bx@@2`: `T@U` ::
+    `$IsBox`(`bx@@2`, `Tclass._System.array`(`_System.array$arg@@12`))
+      ==> `$Box`(refType, `$Unbox`(refType, `bx@@2`)) == `bx@@2`
+        && `$Is`(refType, `$Unbox`(refType, `bx@@2`),
+                 `Tclass._System.array`(`_System.array$arg@@12`))
+
+axiom {:qid |DafnyPreludebpl.113:15|} {:pattern
+  `$Box`(intType, int_2_U(LitInt(`x@@6`)))}
+  forall `x@@6`: int ::
+    `$Box`(intType, int_2_U(LitInt(`x@@6`)))
+      == Lit(BoxType, `$Box`(intType, int_2_U(`x@@6`)))
+
+axiom {:qid |DafnyPreludebpl.107:18|} {:pattern
+  `$Box`(`T@@5`, Lit(`T@@5`, `x@@7`))}
+  forall `x@@7`: `T@U`, `T@@5`: `T@T` ::
+    `$Box`(`T@@5`, Lit(`T@@5`, `x@@7`)) == Lit(BoxType, `$Box`(`T@@5`, `x@@7`))
+
+axiom {:qid |DafnyPreludebpl.313:14|} {:pattern
+  `$IsAlloc`(intType, `v@@2`, TInt, `h@@3`)}
+  forall `h@@3`: `T@U`, `v@@2`: `T@U` ::
+    `$IsAlloc`(intType, `v@@2`, TInt, `h@@3`)
+
+axiom {:qid |DafnyPreludebpl.251:14|} {:pattern `$Is`(intType, `v@@3`, TInt)}
+  forall `v@@3`: `T@U` :: `$Is`(intType, `v@@3`, TInt)
+
+push 1
+
+function ControlFlow(x₀: int, x₁: int): int
+
+const `k#0@0`: int
+
+const a#0: `T@U`
+
+const `$Heap@0`: `T@U`
+
+const `m#0@0`: int
+
+const `$_ModifiesFrame@0`: `T@U`
+
+const `$Heap`: `T@U`
+
+function `$IsHeapAnchor`(x₀: `T@U`): bool
+
+info {:boogie-vc-id CheckWellFormed$$_module.__default.Max}
+
+option {:timeout 0}
+
+option {:rlimit 0}
+
+option {:auto_config false}
+
+option {:type_check true}
+
+option {:smt.qi.eager_threshold 44}
+
+option {:smt.delay_units true}
+
+option {:model_evaluator.completion true}
+
+option {:model.completion true}
+
+option {:model.compact false}
+
+option {:smt.case_split 3}
+
+option {:smt.mbqi false}
+
+option {:model.v2 true}
+
+option {:pp.bv_literals false}
+
+option {:smt.arith.solver 2}
+
+axiom false
+
+info {:used
+  ((|DafnyPreludebpl.112:29|, 4),
+  (|DafnyPreludebpl.251:14|, 10),
+  (|DafnyPreludebpl.313:14|, 16),
+  (|DafnyPreludebpl.570:18|, 4),
+  (|DafnyPreludebpl.588:15|, 16),
+  (|DafnyPreludebpl.625:15|, 6),
+  (|unknown.0:0|, 25))}
+
+check
+
+info {:rlimit}
+
+pop 1
+
+reset
+
+option {:rlimit 0}
+
+reset
+

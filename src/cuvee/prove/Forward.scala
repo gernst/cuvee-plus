@@ -13,8 +13,9 @@ import cuvee.core._
 // where the goal compares current(S).0 with other terms; variables of the condition only are bound against the
 // facts of the context, as for rewrite rules (see Rewrite.conditions)
 case class Forward(params: Set[Param], vars: Set[Var], trigger: Expr, concl: Expr, cond: Expr, attrs: Attrs):
+  // its :named, otherwise the :qid of its quantifier (see smtlib.Parser.assertion)
   def name: Option[String] =
-    attrs.values[sexpr.Id]("named").map(_.text).headOption
+    (attrs.values[sexpr.Id]("named") ++ attrs.values[sexpr.Id]("qid")).map(_.text).headOption
 
 object Forward:
   // whether `cmd` is a forward lemma, kept as it is like the rules (see Prove)
@@ -23,13 +24,20 @@ object Forward:
       case Assert(Axiom | Lemma, _, _, attrs) => attrs.contains("fw")
       case _                                  => false
 
-  // the forward lemmas of the commands, in their order
+  // the forward lemmas of the commands, in their order, also the parts of the axioms whose patterns make them forward
+  // lemmas (see Rule.patterned)
   def from(cmds: List[Cmd]): List[Forward] =
-    cmds.collect { case cmd @ Assert(_, params, phi, attrs) if is(cmd) =>
-      Error.report("lemma with both :rw and :fw", phi):
-        require(!attrs.contains("rw"))
-      from(params.toSet, Set(), True, phi).copy(attrs = attrs)
-    }
+    cmds.flatMap:
+      case cmd @ Assert(_, params, phi, attrs) if is(cmd) =>
+        Error.report("lemma with both :rw and :fw", phi):
+          require(!attrs.contains("rw"))
+        List(from(params.toSet, Set(), True, phi).copy(attrs = attrs))
+
+      case cmd @ Assert(_, params, phi, attrs) if cmd.isRule && !attrs.contains("rw") =>
+        Rule.patterned(params.toSet, phi, attrs).collect { case Right(fw) => fw }
+
+      case _ =>
+        Nil
 
   // the universally quantified variables are those of the lemma, the premises its condition, as in Rule.from;
   // the lemma's variables in the conclusion must occur in the trigger or in the condition

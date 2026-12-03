@@ -83,6 +83,18 @@ object Printer extends cuvee.pipe.Printer:
     then lines(expr)
     else apps(atom("!"), lines(expr), lines(attrs))
 
+  // the attributes :pattern and :qid of an assertion are those of its quantifier (see Parser.assertion), inside of
+  // which the solvers expect them, the others annotate the assertion
+  def asserted(phi: Expr, attrs: Attrs) =
+    val (patterns, others) = attrs.attrs.partition((kw, _) => kw == "pattern" || kw == "qid")
+    phi match
+      case All(bound, body) if patterns.nonEmpty =>
+        val quantified = apps(atom("forall"), list(formals(bound)), apps(atom("!"), lines(body), lines(Attrs(patterns))))
+        if others.isEmpty then quantified else apps(atom("!"), quantified, lines(Attrs(others)))
+
+      case _ =>
+        note(phi, Attrs(others))
+
   def lines(res: Result) =
     res match
       case Ack.Success =>
@@ -219,10 +231,10 @@ object Printer extends cuvee.pipe.Printer:
         apps(atom("define-fun"), mangle(name), body_)
 
       case Assert(justify, Nil, phi, attrs) =>
-        apps(atom(command(justify)), note(phi, attrs))
+        apps(atom(command(justify)), asserted(phi, attrs))
 
       case Assert(justify, params, phi, attrs) =>
-        apps(atom(command(justify)), apps(atom("par"), list(lines(params)), note(phi, attrs)))
+        apps(atom(command(justify)), apps(atom("par"), list(lines(params)), asserted(phi, attrs)))
 
       case _: FuseFuns =>
         Error.raise("fuse not supported in SMT-LIB", cmd)

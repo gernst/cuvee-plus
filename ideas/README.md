@@ -34,5 +34,9 @@ analyses behind its items. Files marked as history record what was tried and not
 - [ltl.md](ltl.md): linear temporal specifications by weakest preconditions (ISoLA 2026): temporal
   `guarantees` of Dafny methods and loops with hypothesis operators, a forward generator in `-vcgen`, the
   lowering of the goals for solvers, and points of the paper to check.
+- [patterns.md](patterns.md): `-prove` on the SMT scripts of Dafny and Boogie with their prelude as it is, whose
+  `:pattern`s are rules and forward lemmas (implemented): the classification of the prelude of an example, its
+  effect, and the open points (queries as the whole stack, forward lemmas in refutations, map axioms, `Lit` and fuel,
+  the time of the context, a demonstration and Mariposa).
 The algorithms are described in [doc/algorithms.md](../doc/algorithms.md); the observations on the code are in
 [TODO.md](../TODO.md), the bugs in [bugs.md](../bugs.md).

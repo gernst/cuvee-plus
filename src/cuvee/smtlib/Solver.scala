@@ -166,14 +166,14 @@ object Solver:
 
     def query(cmd: Cmd) =
       cmd match
-        // only the attributes :named and :pattern are passed on, the solvers reject unknown ones, e.g. :rw
+        // only the attributes :named, :pattern, and :qid are passed on, the solvers reject unknown ones, e.g. :rw
         case Assert(Axiom, params, phi, attrs) =>
-          (solver.ack(Assert(Axiom, params, phi, attrs.retain("named", "pattern"))), Nil, this)
+          (solver.ack(Assert(Axiom, params, phi, attrs.retain("named", "pattern", "qid"))), Nil, this)
 
         // lemmas with the attribute :free are assumed without proof, like axioms,
         // although they are meant to follow from the theory, e.g. lemmas whose proof is left to another tool
         case Assert(Lemma, params, phi, attrs) if attrs.contains("free") =>
-          (solver.ack(Assert(Axiom, params, phi, attrs.retain("named", "pattern"))), Nil, this)
+          (solver.ack(Assert(Axiom, params, phi, attrs.retain("named", "pattern", "qid"))), Nil, this)
 
         // goals and lemmas are answered by their validity: unsat of the negation correct, sat incorrect, unless the
         // goal is :abstract, i.e., stronger than what it was generated from, e.g. for a loop without invariant (VCGen)
@@ -189,7 +189,7 @@ object Solver:
               case _                                                                            => Status.Unknown
 
           if justify == Lemma && answer == Status.Correct
-          then solver.ack(Assert(Axiom, params, phi, attrs.retain("named", "pattern")))
+          then solver.ack(Assert(Axiom, params, phi, attrs.retain("named", "pattern", "qid")))
 
           (answer, Nil, this)
 

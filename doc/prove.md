@@ -173,6 +173,14 @@ by the simplifier in the context.
   (overlapping patterns are not handled); such rules terminate if the recursion is structural, which is why the
   definitions by a `match` of the database are `{:rw}` and those by a test on an integer (`counter`, `consts`) are
   not. Each rule carries the attributes of its command; `:named` names it.
+- **Patterns** take the place of `:rw` and `:fw` in axioms and lemmas with `:pattern` but neither (`Rule.patterned`),
+  e.g. the preludes of Dafny and Boogie, whose termination is trusted: each conjunct of the conclusion of
+  `∀ xs. φ ==> ψ₁ && ... && ψₙ` is a rule if it is an equation or an equivalence one of whose sides contains all terms
+  of a pattern, that side the left-hand side, or if a pattern is the atom `p` of `ψᵢ = p` or `ψᵢ = !p`, and the
+  variables of the other side occur in the left-hand side or the premises; otherwise it is a forward lemma whose
+  trigger is the first term of the first pattern, the variables of the other terms (usually premises) bound against
+  the facts; the `:qid` of the quantifier names the rules if there is no `:named`
+  ([patterns.smt2](../examples/smtlib/prove/patterns.smt2), [examples/patterns](../examples/patterns)).
 - **Matching** is modulo type instantiation, A/C and 0 of sums (`matchesSummands`), and where that fails, modulo
   their integer constants: the constant `c` of the pattern is cancelled against the constant `d` of the expression if
   `c` lies between 0 and `d`, e.g. `p + 1` matches `3 * k + 2` with `p = 3 * k + 1`, also with `p` bound already, but

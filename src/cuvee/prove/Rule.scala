@@ -15,8 +15,9 @@ case class Rule(params: Set[Param], vars: Set[Var], lhs: Expr, rhs: Expr, cond: 
     copy(lhs = lhs.removeAs)
 
   // the name of the lemma or the function of the rule, none for the rules of the facts of a context
+  // its :named, otherwise the :qid of its quantifier (see smtlib.Parser.assertion)
   def name: Option[String] =
-    attrs.values[sexpr.Id]("named").map(_.text).headOption
+    (attrs.values[sexpr.Id]("named") ++ attrs.values[sexpr.Id]("qid")).map(_.text).headOption
 
 object Rule:
   // whether the condition of a rule has no invs among its conjuncts, which would be matched against the invs facts of
@@ -66,6 +67,69 @@ object Rule:
 
       case _ =>
         Error.raise("rewrite rule is not an equation, an equivalence, a negation, or a boolean atom", phi)
+
+  // the premises of a formula ∀ xs. φ ==> ψ, as in from: the universally quantified variables so far `vars`, those of
+  // the formula, the conjunction of the premises so far `cond`, that of φ, and the conclusion ψ
+  def premises(vars: Set[Var], cond: Expr, phi: Expr): (Set[Var], Expr, Expr) =
+    phi match
+      case All(bound, body) =>
+        premises(vars ++ bound, cond, body)
+
+      case Imp(cond_, body) =>
+        premises(vars, if cond == True then cond_ else And(cond, cond_), body)
+
+      case _ =>
+        (vars, cond, phi)
+
+  // the patterns of an axiom, the terms of each of its attributes :pattern (see smtlib.Parser.assertion)
+  def patterns(attrs: Attrs): List[List[Expr]] =
+    for terms <- attrs.values[List[?]]("pattern")
+    yield terms.collect { case term: Expr => term }
+
+  // whether `inner` is a subexpression of `expr`
+  def occurs(inner: Expr, expr: Expr): Boolean =
+    var found = inner == expr
+    expr.map { arg => found ||= occurs(inner, arg); arg }
+    found
+
+  // the parts of an axiom ∀ xs. φ ==> ψ₁ && ... && ψₙ whose patterns take the place of :rw and :fw, e.g. those of the
+  // preludes of Dafny and Boogie, whose termination is trusted: a conjunct ψᵢ is a rule if it is an equation or an
+  // equivalence one of whose sides contains all terms of a pattern, which is its left-hand side, or if a pattern is
+  // the atom p of ψᵢ = p or ψᵢ = !p, and the variables of the other side occur in the left-hand side or the premises;
+  // otherwise ψᵢ is a forward lemma whose trigger is the first term of the first pattern, the other terms of which are
+  // usually premises, whose variables are bound by matching them against the facts (see Rewrite.conditions)
+  def patterned(params: Set[Param], phi: Expr, attrs: Attrs): List[Either[Rule, Forward]] =
+    val pats = patterns(attrs)
+    val (vars, cond, concl) = premises(Set(), True, phi)
+
+    for psi <- And.flatten(concl)
+    yield
+      // the candidates for the left- and right-hand side, and whether a pattern must be the left-hand side itself
+      val sides =
+        psi match
+          case Eq(lhs, rhs)                                                => List((lhs, rhs, false), (rhs, lhs, false))
+          case Eqv(lhs, rhs)                                               => List((lhs, rhs, false), (rhs, lhs, false))
+          case Not(atom)                                                   => List((atom, False, true))
+          case App(fun, _, _, _) if !connectives.contains(fun.name.name) => List((psi, True, true))
+          case _                                                           => Nil
+
+      val oriented =
+        for
+          terms <- pats
+          (lhs, rhs, exact) <- sides
+          if (if exact then terms == List(lhs) else terms.forall(occurs(_, lhs)))
+          if !lhs.isInstanceOf[Var] && (rhs.free intersect vars).subsetOf(lhs.free ++ cond.free)
+        yield Rule(params, vars, lhs, rhs, cond, attrs)
+
+      oriented.headOption match
+        case Some(rule) =>
+          Left(rule)
+
+        case None =>
+          val trigger = pats.head.head
+          Error.report("forward lemma whose pattern does not bind its variables", psi):
+            require(((psi.free intersect vars) -- trigger.free).subsetOf(cond.free))
+          Right(Forward(params, vars, trigger, psi, cond, attrs))
 
   // the rules of a function definition whose body is a match on one of the formal parameters, one for each case,
   // where the pattern replaces the parameter in the left-hand side, and pattern variables that shadow
@@ -133,6 +197,9 @@ object Rules:
   // the rules carry the attributes of their command, definitions also the name of their function as :named
   def from(state: State, cmd: Cmd): List[Rule] =
     cmd match
+      case Assert(_, params, phi, attrs) if !attrs.contains("rw") =>
+        Rule.patterned(params.toSet, phi, attrs).collect { case Left(rule) => rule }
+
       case Assert(_, params, phi, attrs) =>
         List(Rule.from(params.toSet, Set(), True, phi).copy(attrs = attrs))
 

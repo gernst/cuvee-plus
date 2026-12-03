@@ -829,12 +829,33 @@ class Parser(private var init: State):
       case phi =>
         assertion(Axiom, Nil, phi, Nil)
 
+  // the patterns of a quantifier at the top of the assertion, (forall (xs) (! body :pattern (t₁ ... tₙ) ...)), become
+  // attributes :pattern of the assertion, each the list of its terms over the bound variables xs, since -prove takes
+  // them for :rw and :fw (see Rule.patterned), e.g. in the prelude of Dafny and Boogie, and its :qid the attribute
+  // :qid, which names the rules (see Rule.name) but is no :named; its other annotations, e.g. :weight, and those of
+  // quantifiers below are discarded (see expr)
   def assertion(justify: Justify, params: List[Param], phi: Any, attrs: List[Any]) =
     val scope = Scope(params)
-    val expr_ = expr(scope, phi)
-    val phi_ = state.exprs.check(scope, expr_, Sort.bool)
-    val attrs_ = annotation(attrs)
-    Assert(justify, params, phi_, attrs_)
+    val (phi_, patterns) =
+      phi match
+        case List(Id("forall"), List(bound*), List(Id("!"), body, notes*)) =>
+          val bound_ = list(bound) { formal(scope, _) }
+          val scope_ = scope ++ bound_
+          val body_ = expr(scope_, body)
+          val patterns =
+            Parser.annotations(notes.toList).collect:
+              case ("pattern", Some(List(terms*))) =>
+                val terms_ = list(terms) { expr(scope_, _) }
+                "pattern" -> Some(terms_.map(term => state.exprs.check(scope_, term, term.typ)))
+
+              case ("qid", Some(qid: Id)) =>
+                "qid" -> Some(qid)
+          (state.exprs.check(scope, All(bound_, body_), Sort.bool), patterns)
+
+        case _ =>
+          (state.exprs.check(scope, expr(scope, phi), Sort.bool), Nil)
+
+    Assert(justify, params, phi_, Attrs(Parser.annotations(attrs) ++ patterns))
 
   def param(from: Any): Param =
     from match

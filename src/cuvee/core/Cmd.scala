@@ -56,10 +56,12 @@ sealed trait Cmd:
       case _                             => Set()
 
   // axioms, lemmas, and function definitions with the attribute :rw, which are rewrite rules of -prove,
-  // and function definitions with the attribute :fold, whose rules fold their body into a call (see Rules.from)
+  // function definitions with the attribute :fold, whose rules fold their body into a call (see Rules.from),
+  // and axioms and lemmas with :pattern but without :fw, whose patterns make their parts rules or forward lemmas
+  // (see Rule.patterned)
   def isRule: Boolean =
     this match
-      case Assert(Axiom | Lemma, _, _, attrs) => attrs.contains("rw")
+      case Assert(Axiom | Lemma, _, _, attrs) => attrs.contains("rw") || attrs.contains("pattern") && !attrs.contains("fw")
       case DefineFun(_, _, attrs)             => attrs.contains("rw") || attrs.contains("fold")
       case _                                  => false
 
