@@ -4,23 +4,25 @@ import util.Rational
 import cuvee.core._
 import cuvee.core.Expr.given
 
+// a monomial, its coefficient and its factors, and a polynomial, its constant and its monomials (see object Poly)
+type Mono = (Rational, List[Expr])
+type Poly = (Rational, List[Mono])
+
 // polynomials with rational coefficients over the terms that are no arithmetic, their factors: the view of arithmetic
 // terms in normal form (see unapply, read) and the means to build that normal form (see from, normalize, apply); a
 // polynomial is its constant and its monomials, a monomial its coefficient and its factors; there is no class of
 // polynomials, since they exist only while a term is built or read, and their sort is that of the term, its ring
 object Poly:
-  type Mono = (Rational, List[Expr])
-  type Poly = (Rational, List[Mono])
-
   // the ring and the polynomial of an arithmetic term in normal form (see read), inverse to apply; the view matches only
   // at the operators of arithmetic (Expr.isArith), never at a variable, a literal, or another application, which would
   // become a polynomial of a single factor, be built back into the same term, and match again without end
   def unapply(expr: Expr): Option[(Ring, Poly)] =
-    if expr.isArith
-    then
-      val ring = Ring(expr.typ).get
-      Some((ring, read(ring, expr)))
-    else None
+    Ring(expr.typ) match
+      case Some(ring) if expr.isArith =>
+        Some((ring, read(ring, expr)))
+
+      case _ =>
+        None
 
   val zero: Poly =
     (Rational(0), Nil)
@@ -77,14 +79,11 @@ object Poly:
   // (see apply) is read back into the same polynomial by read
   def normalize(poly: Poly): Poly =
     val (const, monos) = poly
-    val merged =
-      monos
-        .map((coeff, factors) => (coeff, factors.sorted))
-        .groupMapReduce(_._2)(_._1)(_ + _)
-        .collect { case (factors, coeff) if !coeff.isZero => (coeff, factors) }
-        .toList
-        .sortBy(_._2)(using Ordering.Implicits.seqOrdering[List, Expr])
-    (const, merged)
+    val sorted = monos.map((coeff, factors) => (coeff, factors.sorted))
+    val coeffs = sorted.groupMapReduce(_._2)(_._1)(_ + _)
+    val nonzero = coeffs.toList.collect { case (factors, coeff) if !coeff.isZero => (coeff, factors) }
+    val order = Ordering.Implicits.seqOrdering[List, Expr]
+    (const, nonzero.sortBy(_._2)(using order))
 
   // the monomials and the constant with negative coefficients, negated, and those with positive ones, the sides of a
   // comparison with positive summands only, e.g. x + 1 and 2 * y of 2 * y - x - 1
@@ -127,16 +126,7 @@ object Poly:
       if const.isZero && monos.nonEmpty
       then Nil
       else List(ring.lit(const))
-    ring.plus(monos.map(monoToExpr(ring, _)) ++ const_)
-
-  // the term of a monomial: a coefficient of 1 is omitted and -1 becomes a negation, such that the term reads as it
-  // was written
-  def monoToExpr(ring: Ring, mono: Mono): Expr =
-    val (coeff, factors) = mono
-    if factors.isEmpty then ring.lit(coeff)
-    else if coeff == Rational(1) then ring.times(factors)
-    else if coeff == Rational(-1) then ring.uminus(ring.times(factors))
-    else ring.times(ring.lit(coeff) :: factors)
+    ring.plus(monos.map(Mono(ring, _)) ++ const_)
 
   // the polynomial of a term in normal form, i.e. the term of a normalized polynomial (see normalize, apply), read off
   // without normalizing: a sum is its summands, a literal among them, the last one, its constant; a variable or another
@@ -149,17 +139,42 @@ object Poly:
 
     summands.foldLeft(zero):
       case ((const, monos), Lit(n, _)) => (const + rational(n), monos)
-      case ((const, monos), summand)   => (const, monos :+ mono(ring, summand))
+      case ((const, monos), summand)   => (const, monos :+ Mono.read(ring, summand))
 
-  // a monomial of a term in normal form: -(f₁ * ... * fₙ), c * f₁ * ... * fₙ for a literal c, f₁ * ... * fₙ, or a
-  // single factor (see monoToExpr)
-  def mono(ring: Ring, expr: Expr): Mono =
+  // the value of a literal of Int or Real
+  def rational(value: Any): Rational =
+    value match
+      case n: BigInt   => Rational(n)
+      case r: Rational => r
+
+// the term of a monomial and, inversely, the monomial of a summand of a term in normal form (see read); unapply
+// matches every term of Int or Real, a single factor being a monomial, so it is no view for rewriting (unlike
+// Poly.unapply)
+object Mono:
+  // a coefficient of 1 is omitted and -1 becomes a negation, such that the term reads as it was written
+  def apply(ring: Ring, mono: Mono): Expr =
+    val (coeff, factors) = mono
+    if factors.isEmpty then ring.lit(coeff)
+    else if coeff == Rational(1) then ring.times(factors)
+    else if coeff == Rational(-1) then ring.uminus(ring.times(factors))
+    else ring.times(ring.lit(coeff) :: factors)
+
+  // -(f₁ * ... * fₙ), c * f₁ * ... * fₙ for a literal c, f₁ * ... * fₙ, or a single factor
+  def unapply(expr: Expr): Option[(Ring, Mono)] =
+    Ring(expr.typ) match
+      case Some(ring) =>
+        Some((ring, read(ring, expr)))
+
+      case None =>
+        None
+
+  def read(ring: Ring, expr: Expr): Mono =
     expr match
       case ring.uminus(arg) =>
         (Rational(-1), factors(ring, arg))
 
       case ring.times(Lit(c, _) :: factors) =>
-        (rational(c), factors)
+        (Poly.rational(c), factors)
 
       case _ =>
         (Rational(1), factors(ring, expr))
@@ -168,9 +183,3 @@ object Poly:
     expr match
       case ring.times(args) => args
       case _                => List(expr)
-
-  // the value of a literal of Int or Real
-  def rational(value: Any): Rational =
-    value match
-      case n: BigInt   => Rational(n)
-      case r: Rational => r

@@ -5,7 +5,6 @@ import util.Rational
 import util.disjoint
 
 import cuvee.core._
-import Poly.Poly
 
 // the first, context-free phase of the simplifier: formulas in normal form, clauses forall xs. antecedents ==>
 // succedents (after prove.Normalize, copied, not shared): conjunctions among the antecedents and disjunctions among
@@ -283,9 +282,6 @@ object Normalize:
 
       case (Lit(a, _), Lit(b, _)) =>
         if a == b then True else False
-
-      case (True, False) | (False, True) =>
-        False
 
       case (_, True)  => left
       case (True, _)  => right
