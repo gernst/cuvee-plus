@@ -353,6 +353,9 @@ object Type:
       case Old(arg) =>
         check(state, scope, arg, res, subst, pending)
 
+      case Note(arg, _) =>
+        check(state, scope, arg, res, subst, pending)
+
       // the operands of temporal operators are formulas, the arguments of placeholders state variables of any type
       case Prop(op, args) =>
         if Prop.isPlaceholder(op)

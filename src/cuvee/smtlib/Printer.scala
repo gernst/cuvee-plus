@@ -432,6 +432,9 @@ object Printer extends cuvee.pipe.Printer:
       case Old(expr) =>
         apps(atom("old"), lines(expr))
 
+      case Note(expr, attrs) =>
+        note(expr, attrs)
+
       // not part of SMT-LIB, temporal operators and placeholders, written like applications, (always phi), (|ω$3| x)
       case Prop(op, args) =>
         apps(mangle(op), lines(args))

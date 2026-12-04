@@ -766,6 +766,9 @@ object Printer extends cuvee.pipe.Printer:
 
   def level(expr: Expr): (Int, Option[Assoc]) =
     expr match
+      case Note(arg, _) =>
+        level(arg)
+
       // binds tighter than all operators, but is not an operand of accesses
       case As(_, _) | conversion(_) =>
         (atomic - 1, None)
@@ -1093,6 +1096,10 @@ object Printer extends cuvee.pipe.Printer:
 
       case Old(arg) =>
         call("old", List(doc(arg)))
+
+      // no annotations of terms in this language
+      case Note(arg, _) =>
+        doc(arg)
 
       // placeholders, the other temporal operators are printed in mixfix notation above
       case Prop(op, args) =>

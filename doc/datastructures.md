@@ -82,6 +82,7 @@ case class Is(expr: Expr, fun: Fun)            // tester of a datatype construct
 case class As(expr: Expr, typ: Type)           // type annotation
 case class Diff(xs: List[Var], expr: Expr)     // derivative (xs :: expr)'
 case class Old(expr: Expr)                     // value at the entry of the procedure
+case class Note(expr: Expr, attrs: Attrs)      // annotated term, (! expr attrs) of SMT-LIB
 case class Prop(op: Name, args: List[Expr])    // temporal operator, always p, or placeholder ω₃(x, y)
 case class Bind(quant: Name, bound: List[Var], body: Expr)   // forall, exists
 case class Lam(bound: List[Var], body: Expr, typ: Type)      // an array of one index, or a function (Arrow)
@@ -168,6 +169,11 @@ case class Component(trace, index); case class History(trace, index)  // current
 - **`Diff(xs, e)`** is a derivative, see [hybrid.md](hybrid.md).
 - **`Old(e)`** never reaches the solver. `Old.elim(gs, gs_, ...)` replaces
   it by `e[gs := gs_]` before verification.
+- **`Note(e, attrs)`** is an annotation `(! e attrs)` inside a term, e.g.
+  `:pattern`, `:qid`, `:weight` of nested quantifiers in queries of Dafny;
+  the parser keeps the values as written, the SMT-LIB printer writes them
+  back, the other printers print `e` alone. `-prove` looks through it: the
+  matcher and `Rule.premises` skip it, the context strips it from facts.
 - **`Prop(op, args)`** is a formula of linear temporal logic over the trace that starts now
   ([ideas/ltl.md](../ideas/ltl.md)): a temporal operator of `Prop.ops` on formulas, `next`, `always`,
   `eventually`, `until`, `unless` (weak until), `release`, and the strict `until+`, `unless+`, `release+`; or a

@@ -547,6 +547,9 @@ object Printer extends cuvee.pipe.Printer:
 
   def level(expr: Expr): (Int, Option[Assoc]) =
     expr match
+      case Note(arg, _) =>
+        level(arg)
+
       case Lit(value: BigInt, _) if value < 0 =>
         (Grammar.prefix_ops("-"), None)
 
@@ -739,6 +742,10 @@ object Printer extends cuvee.pipe.Printer:
 
       case Old(arg) =>
         call("old", List(doc(arg)))
+
+      // no annotations of terms in this language
+      case Note(arg, _) =>
+        doc(arg)
 
       case Is(_, _) | As(_, _) | Diff(_, _) | Prop(_, _) | Match(_, _) =>
         Error.raise("not supported in Boogie", expr)
