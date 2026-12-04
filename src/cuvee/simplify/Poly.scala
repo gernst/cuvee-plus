@@ -4,139 +4,173 @@ import util.Rational
 import cuvee.core._
 import cuvee.core.Expr.given
 
-// a coefficient times the product of its factors, the subterms that are no arithmetic (see Poly), in the order in
-// which they occur; not normalized: factors may repeat and the coefficient may be 0, normal forms are left to the
-// simplifier
-case class Mono(coeff: Rational, factors: List[Expr]):
-  def unary_- : Mono =
-    Mono(-coeff, factors)
+// polynomials with rational coefficients over the terms that are no arithmetic, their factors: the view of arithmetic
+// terms in normal form (see unapply, read) and the means to build that normal form (see from, normalize, apply); a
+// polynomial is its constant and its monomials, a monomial its coefficient and its factors; there is no class of
+// polynomials, since they exist only while a term is built or read, and their sort is that of the term, its ring
+object Poly:
+  type Mono = (Rational, List[Expr])
+  type Poly = (Rational, List[Mono])
 
-  def *(that: Rational): Mono =
-    Mono(coeff * that, factors)
+  // the ring and the polynomial of an arithmetic term in normal form (see read), inverse to apply; the view matches only
+  // at the operators of arithmetic (Expr.isArith), never at a variable, a literal, or another application, which would
+  // become a polynomial of a single factor, be built back into the same term, and match again without end
+  def unapply(expr: Expr): Option[(Ring, Poly)] =
+    if expr.isArith
+    then
+      val ring = Ring(expr.typ).get
+      Some((ring, read(ring, expr)))
+    else None
 
-  def *(that: Mono): Mono =
-    Mono(coeff * that.coeff, factors ++ that.factors)
+  val zero: Poly =
+    (Rational(0), Nil)
 
-  // a coefficient of 1 is omitted and -1 becomes a negation, such that the term reads as it was written
-  def toExpr(ring: Ring): Expr =
+  def const(n: Rational): Poly =
+    (n, Nil)
+
+  def factor(expr: Expr): Poly =
+    (Rational(0), List((Rational(1), List(expr))))
+
+  def negate(poly: Poly): Poly =
+    val (const, monos) = poly
+    (-const, monos.map((coeff, factors) => (-coeff, factors)))
+
+  def plus(poly: Poly, that: Poly): Poly =
+    (poly._1 + that._1, poly._2 ++ that._2)
+
+  def minus(poly: Poly, that: Poly): Poly =
+    plus(poly, negate(that))
+
+  def scale(poly: Poly, r: Rational): Poly =
+    val (const, monos) = poly
+    (const * r, monos.map((coeff, factors) => (coeff * r, factors)))
+
+  // multiplied out: (c + ms) * (d + ns) = c * d + ms * d + c * ns + ms * ns
+  def times(poly: Poly, that: Poly): Poly =
+    val (c, ms) = poly
+    val (d, ns) = that
+    val products =
+      for (k, fs) <- ms; (l, gs) <- ns
+      yield (k * l, fs ++ gs)
+    (c * d, ms.map((k, fs) => (k * d, fs)) ++ ns.map((l, gs) => (c * l, gs)) ++ products)
+
+  // the polynomial of a term of sort Int or Real, not normalized, by its sums, differences, negations, products, and
+  // literals; on Real, a division by a nonzero literal is the multiplication by its inverse; the other subterms are
+  // factors as they are
+  def from(ring: Ring, expr: Expr): Poly =
+    expr match
+      case ring.num(n: BigInt)     => const(Rational(n))
+      case ring.num(n: Rational)   => const(n)
+      case ring.uminus(arg)        => negate(from(ring, arg))
+      case ring.plus(args)         => args.map(from(ring, _)).foldLeft(zero)(plus)
+      case ring.minus(left, right) => minus(from(ring, left), from(ring, right))
+      case ring.times(args)        => args.map(from(ring, _)).foldLeft(const(Rational(1)))(times)
+
+      case Reals.div(left, Lit(r: Rational, _)) if ring.typ == Sort.real && !r.isZero =>
+        scale(from(ring, left), Rational(1) / r)
+
+      case _ =>
+        factor(expr)
+
+  // the normal form: the factors of each monomial in the order of terms (see Expr.structural), monomials with the
+  // same factors merged, those with coefficient 0 dropped, and the monomials in the order of their factors; its term
+  // (see apply) is read back into the same polynomial by read
+  def normalize(poly: Poly): Poly =
+    val (const, monos) = poly
+    val merged =
+      monos
+        .map((coeff, factors) => (coeff, factors.sorted))
+        .groupMapReduce(_._2)(_._1)(_ + _)
+        .collect { case (factors, coeff) if !coeff.isZero => (coeff, factors) }
+        .toList
+        .sortBy(_._2)(using Ordering.Implicits.seqOrdering[List, Expr])
+    (const, merged)
+
+  // the monomials and the constant with negative coefficients, negated, and those with positive ones, the sides of a
+  // comparison with positive summands only, e.g. x + 1 and 2 * y of 2 * y - x - 1
+  def partition(poly: Poly): (Poly, Poly) =
+    val (const, monos) = poly
+    val (negative, positive) = monos.partition(_._1.isNegative)
+    val left = (if const.isNegative then -const else Rational(0), negative.map((coeff, factors) => (-coeff, factors)))
+    val right = (if const.isNegative then Rational(0) else const, positive)
+    (left, right)
+
+  // 0 < poly in normal form: decided if the polynomial is constant, otherwise the sides of partition, e.g. x + 1 < 2 * y
+  // for 2 * y - x - 1
+  def lt(ring: Ring, poly: Poly): Expr =
+    poly match
+      case (const, Nil) =>
+        if const.isPositive then True else False
+
+      case _ =>
+        val (left, right) = partition(poly)
+        if ring.typ == Sort.int
+        then Ints.lt(Poly(ring, left), Poly(ring, right))
+        else Reals.lt(Poly(ring, left), Poly(ring, right))
+
+  // 0 <= poly likewise
+  def le(ring: Ring, poly: Poly): Expr =
+    poly match
+      case (const, Nil) =>
+        if const.isNegative then False else True
+
+      case _ =>
+        val (left, right) = partition(poly)
+        if ring.typ == Sort.int
+        then Ints.le(Poly(ring, left), Poly(ring, right))
+        else Reals.le(Poly(ring, left), Poly(ring, right))
+
+  // the term of a polynomial: the monomials in their order, then the constant unless it is 0 and there are monomials
+  def apply(ring: Ring, poly: Poly): Expr =
+    val (const, monos) = poly
+    val const_ =
+      if const.isZero && monos.nonEmpty
+      then Nil
+      else List(ring.lit(const))
+    ring.plus(monos.map(monoToExpr(ring, _)) ++ const_)
+
+  // the term of a monomial: a coefficient of 1 is omitted and -1 becomes a negation, such that the term reads as it
+  // was written
+  def monoToExpr(ring: Ring, mono: Mono): Expr =
+    val (coeff, factors) = mono
     if factors.isEmpty then ring.lit(coeff)
     else if coeff == Rational(1) then ring.times(factors)
     else if coeff == Rational(-1) then ring.uminus(ring.times(factors))
     else ring.times(ring.lit(coeff) :: factors)
 
-// a polynomial with rational coefficients over the terms that are no arithmetic, of the sort `sort` (Int or Real),
-// whose coefficients are integers on Int; sums and products are flattened and products multiplied out, but nothing is
-// merged, sorted, or dropped (see Mono); its companion's apply and unapply are those of the terms (see object Poly), so
-// a polynomial itself is built by new Poly(...) (see Poly.from)
-case class Poly(sort: Type, const: Rational, monos: List[Mono]):
-  def ring: Ring =
-    Ring(sort).get
+  // the polynomial of a term in normal form, i.e. the term of a normalized polynomial (see normalize, apply), read off
+  // without normalizing: a sum is its summands, a literal among them, the last one, its constant; a variable or another
+  // term is a polynomial of a single factor
+  def read(ring: Ring, expr: Expr): Poly =
+    val summands =
+      expr match
+        case ring.plus(args) => args
+        case _               => List(expr)
 
-  def unary_- : Poly =
-    Poly.from(sort, -const, monos.map(-_))
+    summands.foldLeft(zero):
+      case ((const, monos), Lit(n, _)) => (const + rational(n), monos)
+      case ((const, monos), summand)   => (const, monos :+ mono(ring, summand))
 
-  def +(that: Poly): Poly =
-    Poly.from(sort, const + that.const, monos ++ that.monos)
-
-  def -(that: Poly): Poly =
-    this + -that
-
-  def *(that: Rational): Poly =
-    Poly.from(sort, const * that, monos.map(_ * that))
-
-  // multiplied out: (c + ms) * (d + ns) = c * d + ms * d + c * ns + ms * ns
-  def *(that: Poly): Poly =
-    val products =
-      for m <- monos; n <- that.monos
-      yield m * n
-    Poly.from(sort, const * that.const, monos.map(_ * that.const) ++ that.monos.map(_ * const) ++ products)
-
-  // the normal form: the factors of each monomial in the order of terms (see Expr.structural), monomials with the
-  // same factors merged, those with coefficient 0 dropped, and the monomials in the order of their factors; its term
-  // (see toExpr) is read back into the same polynomial by Poly.from
-  def normalize: Poly =
-    val merged =
-      monos
-        .map(mono => Mono(mono.coeff, mono.factors.sorted))
-        .groupMapReduce(_.factors)(_.coeff)(_ + _)
-        .collect { case (factors, coeff) if !coeff.isZero => Mono(coeff, factors) }
-        .toList
-        .sortBy(_.factors)(using Ordering.Implicits.seqOrdering[List, Expr])
-    Poly.from(sort, const, merged)
-
-  // the monomials and the constant with positive coefficients, e.g. 2 * y of 2 * y - x - 1
-  def positive: Poly =
-    Poly.from(sort, if const.isPositive then const else Rational(0), monos.filter(_.coeff.isPositive))
-
-  // the monomials and the constant with negative coefficients, negated, e.g. x + 1 of 2 * y - x - 1
-  def negative: Poly =
-    (-this).positive
-
-  // 0 < this in normal form: decided if the polynomial is constant, otherwise negative < positive, whose sides have
-  // positive coefficients only, e.g. x + 1 < 2 * y for 2 * y - x - 1
-  def lt: Expr =
-    if monos.isEmpty
-    then if const.isPositive then True else False
-    else if sort == Sort.int
-    then Ints.lt(negative.toExpr, positive.toExpr)
-    else Reals.lt(negative.toExpr, positive.toExpr)
-
-  // 0 <= this likewise
-  def le: Expr =
-    if monos.isEmpty
-    then if const.isNegative then False else True
-    else if sort == Sort.int
-    then Ints.le(negative.toExpr, positive.toExpr)
-    else Reals.le(negative.toExpr, positive.toExpr)
-
-  // the monomials in their order, then the constant unless it is 0 and there are monomials
-  def toExpr: Expr =
-    val const_ =
-      if const.isZero && monos.nonEmpty
-      then Nil
-      else List(ring.lit(const))
-    ring.plus(monos.map(_.toExpr(ring)) ++ const_)
-
-// the view of arithmetic terms as polynomials, case Poly(sort, const, monos) => ..., and the term of a polynomial,
-// Poly(sort, const, monos); the view matches only at the operators of arithmetic (Expr.isArith), never at a variable,
-// a literal, or another application, which would become a polynomial of a single factor, be built back into the
-// same term, and match again without end
-object Poly:
-  def apply(sort: Type, const: Rational, monos: List[Mono]): Expr =
-    from(sort, const, monos).toExpr
-
-  def unapply(expr: Expr): Option[(Type, Rational, List[Mono])] =
-    if expr.isArith
-    then
-      val poly = from(expr)
-      Some((poly.sort, poly.const, poly.monos))
-    else None
-
-  def from(sort: Type, const: Rational, monos: List[Mono]): Poly =
-    new Poly(sort, const, monos)
-
-  def const(sort: Type, n: Rational): Poly =
-    from(sort, n, Nil)
-
-  def factor(sort: Type, expr: Expr): Poly =
-    from(sort, Rational(0), List(Mono(Rational(1), List(expr))))
-
-  // the polynomial of a term of sort Int or Real, by its sums, differences, negations, products, and literals; on Real,
-  // a division by a nonzero literal is the multiplication by its inverse; the other subterms are factors as they are
-  def from(expr: Expr): Poly =
-    val ring = Ring(expr.typ).get
-    val sort = ring.typ
-
+  // a monomial of a term in normal form: -(f₁ * ... * fₙ), c * f₁ * ... * fₙ for a literal c, f₁ * ... * fₙ, or a
+  // single factor (see monoToExpr)
+  def mono(ring: Ring, expr: Expr): Mono =
     expr match
-      case ring.num(n: BigInt)     => const(sort, Rational(n))
-      case ring.num(n: Rational)   => const(sort, n)
-      case ring.uminus(arg)        => -from(arg)
-      case ring.plus(args)         => args.map(from).foldLeft(const(sort, Rational(0)))(_ + _)
-      case ring.minus(left, right) => from(left) - from(right)
-      case ring.times(args)        => args.map(from).foldLeft(const(sort, Rational(1)))(_ * _)
+      case ring.uminus(arg) =>
+        (Rational(-1), factors(ring, arg))
 
-      case Reals.div(left, Lit(r: Rational, _)) if sort == Sort.real && !r.isZero =>
-        from(left) * (Rational(1) / r)
+      case ring.times(Lit(c, _) :: factors) =>
+        (rational(c), factors)
 
       case _ =>
-        factor(sort, expr)
+        (Rational(1), factors(ring, expr))
+
+  def factors(ring: Ring, expr: Expr): List[Expr] =
+    expr match
+      case ring.times(args) => args
+      case _                => List(expr)
+
+  // the value of a literal of Int or Real
+  def rational(value: Any): Rational =
+    value match
+      case n: BigInt   => Rational(n)
+      case r: Rational => r

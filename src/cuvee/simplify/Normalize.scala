@@ -5,6 +5,7 @@ import util.Rational
 import util.disjoint
 
 import cuvee.core._
+import Poly.Poly
 
 // the first, context-free phase of the simplifier: formulas in normal form, clauses forall xs. antecedents ==>
 // succedents (after prove.Normalize, copied, not shared): conjunctions among the antecedents and disjunctions among
@@ -175,16 +176,16 @@ object Normalize:
         distinct(terms(exprs))
 
       case Ints.lt(left, right) =>
-        poly(term(left), term(right)).lt
+        Poly.lt(Ints.ring, poly(Ints.ring, term(left), term(right)))
 
       case Reals.lt(left, right) =>
-        poly(term(left), term(right)).lt
+        Poly.lt(Reals.ring, poly(Reals.ring, term(left), term(right)))
 
       case Ints.le(left, right) =>
-        poly(term(left), term(right)).le
+        Poly.le(Ints.ring, poly(Ints.ring, term(left), term(right)))
 
       case Reals.le(left, right) =>
-        poly(term(left), term(right)).le
+        Poly.le(Reals.ring, poly(Reals.ring, term(left), term(right)))
 
       case App(fun, inst, typ, args) if phi.isArith =>
         arith(fun, inst, typ, terms(args))
@@ -263,13 +264,14 @@ object Normalize:
 
   // the difference right - left of the sides of a comparison as a normalized polynomial, the comparison is 0 < it or
   // 0 <= it in normal form (see Poly.lt, Poly.le)
-  def poly(left: Expr, right: Expr): Poly =
-    (Poly.from(right) - Poly.from(left)).normalize
+  def poly(ring: Ring, left: Expr, right: Expr): Poly =
+    Poly.normalize(Poly.minus(Poly.from(ring, right), Poly.from(ring, left)))
 
   // a sum, difference, negation, or product in normal form, the term of its normalized polynomial, from which
-  // Poly.from reads it back without normalizing
+  // Poly.read reads it back without normalizing
   def arith(fun: Fun, inst: List[Type], typ: Type, args: List[Expr]): Expr =
-    Poly.from(App(fun, inst, typ, args)).normalize.toExpr
+    val ring = Ring(typ).get
+    Poly(ring, Poly.normalize(Poly.from(ring, App(fun, inst, typ, args))))
 
   // equal terms, literals, and the truth values are decided; an equation with true is the other side, one with false
   // its negation; a conditional is lifted over the equation, e.g. ite(c, 1, 0) == 0 is ite(c, false, true), which is
