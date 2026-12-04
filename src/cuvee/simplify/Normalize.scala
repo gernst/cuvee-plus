@@ -5,6 +5,8 @@ import util.Rational
 import util.disjoint
 
 import cuvee.core._
+import cuvee.core.Expr.given
+import scala.math.Ordering.Implicits.infixOrderingOps
 
 // the first, context-free phase of the simplifier: formulas in normal form, clauses forall xs. antecedents ==>
 // succedents (after prove.Normalize, copied, not shared): conjunctions among the antecedents and disjunctions among
@@ -252,14 +254,20 @@ object Normalize:
   def upds(upds: List[Upd]): List[Upd] =
     upds.map(upd)
 
-  // the negation of a formula built by a helper, e.g. of the equation with false; its form among the literals is that
-  // of flatten
+  // the negation of a formula in normal form, e.g. of the equation with false, also of a fact in the context: of a
+  // comparison the comparison of the other direction, e.g. b <= a of a < b, since comparisons are never negated; it is
+  // in normal form, too: the sides keep their positive summands, and on Int the constant that < leaves on the left and
+  // <= on the right stays there (see Poly.lt, Poly.le)
   def not(phi: Expr): Expr =
     phi match
-      case True     => False
-      case False    => True
-      case Not(psi) => psi
-      case _        => Not(phi)
+      case True                  => False
+      case False                 => True
+      case Not(psi)              => psi
+      case Ints.lt(left, right)  => Ints.le(right, left)
+      case Reals.lt(left, right) => Reals.le(right, left)
+      case Ints.le(left, right)  => Ints.lt(right, left)
+      case Reals.le(left, right) => Reals.lt(right, left)
+      case _                     => Not(phi)
 
   // the difference right - left of the sides of a comparison as a normalized polynomial, the comparison is 0 < it or
   // 0 <= it in normal form (see Poly.lt, Poly.le)
@@ -274,7 +282,8 @@ object Normalize:
 
   // equal terms, literals, and the truth values are decided; an equation with true is the other side, one with false
   // its negation; a conditional is lifted over the equation, e.g. ite(c, 1, 0) == 0 is ite(c, false, true), which is
-  // !c; lambdas are equal if their bodies are for all values of their variables, which are renamed apart
+  // !c; lambdas are equal if their bodies are for all values of their variables, which are renamed apart; equations
+  // on Int and Real that remain are those of polynomials (see Poly.eq)
   def eq(left: Expr, right: Expr): Expr =
     (left, right) match
       case _ if left == right =>
@@ -299,7 +308,21 @@ object Normalize:
         All(zs, eq(re(body), Subst.from(ys, zs)(body_)))
 
       case _ =>
-        Eq(left, right)
+        Ring(left.typ) match
+          case Some(ring) =>
+            orient(Poly.eq(ring, poly(ring, left, right)))
+
+          case None =>
+            orient(Eq(left, right))
+
+  // an equation with its sides in the order of terms, the same for all sorts, so that a = b and b = a are one
+  def orient(phi: Expr): Expr =
+    phi match
+      case Eq(left, right) if right < left =>
+        Eq(right, left)
+
+      case _ =>
+        phi
 
   // false if two of the expressions are equal, true if all of them are pairwise different, e.g. literals, two
   // expressions are distinct exactly if they are not equal
@@ -312,7 +335,7 @@ object Normalize:
     then True
     else
       exprs match
-        case List(a, b) => not(Eq(a, b))
+        case List(a, b) => not(orient(Eq(a, b)))
         case _          => Distinct(exprs)
 
   // SMT-LIB semantics: for n != 0, m = n * (m div n) + (m mod n) with 0 <= m mod n < |n|, division by zero is

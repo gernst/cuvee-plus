@@ -19,6 +19,15 @@ object Simplify extends Transform:
 
     (cmds_, last)
 
-  // the formula simplified: for now its normal form only (see Normalize)
+  // the formula simplified: its normal form (see Normalize) simplified in context (see round), as long as it changes,
+  // since a round may give formulas that are no longer in normal form, e.g. an atom decided to true
   def simplify(config: Config, state: State, phi: Expr): Expr =
-    Normalize.normalize(phi)
+    val phi_ = round(config, state, Normalize.normalize(phi))
+    if phi_ == phi
+    then phi
+    else simplify(config, state, phi_)
+
+  // one contextual round over a formula in normal form: each entry of each clause simplified in the context of the
+  // others; for now, the formula as it is
+  def round(config: Config, state: State, phi: Expr): Expr =
+    phi

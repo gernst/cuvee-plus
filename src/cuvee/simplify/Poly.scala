@@ -95,29 +95,51 @@ object Poly:
     (left, right)
 
   // 0 < poly in normal form: decided if the polynomial is constant, otherwise the sides of partition, e.g. x + 1 < 2 * y
-  // for 2 * y - x - 1
+  // for 2 * y - x - 1; on Int, for readability, a < b + c is a <= b + c - 1 for a constant c > 0, which then is on
+  // the side where le does not reduce it again
   def lt(ring: Ring, poly: Poly): Expr =
     poly match
       case (const, Nil) =>
         if const.isPositive then True else False
 
       case _ =>
-        val (left, right) = partition(poly)
-        if ring.typ == Sort.int
-        then Ints.lt(Poly(ring, left), Poly(ring, right))
-        else Reals.lt(Poly(ring, left), Poly(ring, right))
+        partition(poly) match
+          case (left, (const, monos)) if ring.typ == Sort.int && const.isPositive =>
+            Ints.le(Poly(ring, left), Poly(ring, (const - Rational(1), monos)))
 
-  // 0 <= poly likewise
+          case (left, right) if ring.typ == Sort.int =>
+            Ints.lt(Poly(ring, left), Poly(ring, right))
+
+          case (left, right) =>
+            Reals.lt(Poly(ring, left), Poly(ring, right))
+
+  // 0 <= poly likewise; on Int, a + c <= b is a + c - 1 < b for a constant c > 0
   def le(ring: Ring, poly: Poly): Expr =
     poly match
       case (const, Nil) =>
         if const.isNegative then False else True
 
       case _ =>
+        partition(poly) match
+          case ((const, monos), right) if ring.typ == Sort.int && const.isPositive =>
+            Ints.lt(Poly(ring, (const - Rational(1), monos)), Poly(ring, right))
+
+          case (left, right) if ring.typ == Sort.int =>
+            Ints.le(Poly(ring, left), Poly(ring, right))
+
+          case (left, right) =>
+            Reals.le(Poly(ring, left), Poly(ring, right))
+
+  // 0 = poly: decided if the polynomial is constant, otherwise the sides of partition, e.g. x + 1 = 2 * y for
+  // 2 * y - x - 1; the orientation of the equation is not decided here
+  def eq(ring: Ring, poly: Poly): Expr =
+    poly match
+      case (const, Nil) =>
+        if const.isZero then True else False
+
+      case _ =>
         val (left, right) = partition(poly)
-        if ring.typ == Sort.int
-        then Ints.le(Poly(ring, left), Poly(ring, right))
-        else Reals.le(Poly(ring, left), Poly(ring, right))
+        Eq(Poly(ring, left), Poly(ring, right))
 
   // the term of a polynomial: the monomials in their order, then the constant unless it is 0 and there are monomials
   def apply(ring: Ring, poly: Poly): Expr =
