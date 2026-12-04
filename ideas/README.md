@@ -34,6 +34,11 @@ analyses behind its items. Files marked as history record what was tried and not
 - [ltl.md](ltl.md): linear temporal specifications by weakest preconditions (ISoLA 2026): temporal
   `guarantees` of Dafny methods and loops with hypothesis operators, a forward generator in `-vcgen`, the
   lowering of the goals for solvers, and points of the paper to check.
+- [simplify.md](simplify.md): a new simplifier in a package of its own (plan, drafts on the branch `simplify`):
+  measurements of `-prove` by `-debug stats` (rounds are not the problem, almost all rule attempts fail), sequents in
+  normal form (`Prop.scala`: building and flattening), each entry in the context of all others, stored deltas, a theory
+  part after CC(X), arithmetic as a view, matching by an index and constraint sets ordered by cost over templates and
+  registers, forward lemmas as explicit assumptions, loop labels and preserved atoms.
 - [patterns.md](patterns.md): `-prove` on the SMT scripts of Dafny and Boogie with their prelude as it is, whose
   `:pattern`s are rules and forward lemmas (implemented): the classification of the prelude of an example, its
   effect, and the open points (queries as the whole stack, forward lemmas in refutations, map axioms, `Lit` and fuel,
