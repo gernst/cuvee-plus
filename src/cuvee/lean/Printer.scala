@@ -461,7 +461,6 @@ object Printer extends cuvee.pipe.Printer:
 
   def level(expr: Expr): Int =
     expr match
-      case Note(arg, _)                                     => level(arg)
       case Lit(value: BigInt, _) if value < 0               => 75
       case Lit(value: Rational, _) if value.isNegative      => 75
       case Lit(value: Rational, _) if value.decimal.isEmpty => 70
@@ -511,10 +510,6 @@ object Printer extends cuvee.pipe.Printer:
     expr match
       case Var(name_, _) =>
         text(name(name_))
-
-      // no annotations of terms in Lean
-      case Note(arg, _) =>
-        doc(arg)
 
       case True =>
         text("True")

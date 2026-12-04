@@ -252,10 +252,6 @@ object Rewrite:
       case (_, As(inner, _)) =>
         matchesExpr(config, state, ctx, params, vars, locals, pat, self, bound, avoid, inner, subst)
 
-      // annotations (! e attrs) of the expression are skipped, they do not change the term
-      case (_, Note(inner, _)) =>
-        matchesExpr(config, state, ctx, params, vars, locals, pat, self, bound, avoid, inner, subst)
-
       // higher-order patterns F(t₁, ..., tₙ) of a variable of function type, of the rule or of a dependency (locals),
       // applied to distinct bound variables of the pattern (Miller's fragment), or to terms whose variables are instantiated
       // already, e.g. a[k] in a[k := f(a[k])]; they match by abstraction, F = (y₁, ..., yₙ) => expr for the corresponding

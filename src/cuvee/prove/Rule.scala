@@ -78,10 +78,6 @@ object Rule:
       case Imp(cond_, body) =>
         premises(vars, if cond == True then cond_ else And(cond, cond_), body)
 
-      // the annotations of nested quantifiers, e.g. their own patterns in the preludes of Dafny, are skipped
-      case Note(body, _) =>
-        premises(vars, cond, body)
-
       case _ =>
         (vars, cond, phi)
 

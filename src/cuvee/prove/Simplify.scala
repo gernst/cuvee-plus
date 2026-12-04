@@ -225,11 +225,6 @@ object Simplify:
         val arg_ = simplify(config, state, ctx, arg)
         As(arg_, typ)
 
-      // the annotations stay, the term is simplified at the position of the annotated term
-      case Note(arg, attrs) =>
-        val arg_ = simplify(config, state, ctx, arg)
-        note(arg_, attrs)
-
       // the branches have no polarity, since the context does not record the other branch (see Context.neutral);
       // a branch whose context is inconsistent is unreachable and dropped, also when the test itself is not decided
       case Ite(test, left, right) =>
@@ -735,17 +730,6 @@ object Simplify:
       case Eq(a, b) if a.typ == Sort.int && implied(config, state, ctx.neutral, Ints.le(a, b)) => Ints.lt(a, b)
       case Eq(a, b) if a.typ == Sort.int && implied(config, state, ctx.neutral, Ints.le(b, a)) => Ints.lt(b, a)
       case _ => Context.not(phi)
-
-  // the annotated term in normal form: a formula decided to true or false has no annotations, which would hide it
-  // from the comparisons with true and false; nested annotations are merged, (! (! e a) b) is (! e a b), as in the
-  // parser
-  def note(expr: Expr, attrs: Attrs): Expr =
-    expr match
-      case True                  => True
-      case False                 => False
-      case _ if attrs.isEmpty    => expr
-      case Note(arg, attrs_)     => Note(arg, attrs_ ++ attrs)
-      case _                     => Note(expr, attrs)
 
   def imp(config: Config, state: State, ctx: Context, phi: Expr, psi: Expr): Expr =
     (phi, psi) match

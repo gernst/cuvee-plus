@@ -1,6 +1,7 @@
 package cuvee.simplify
 
 import util.Name
+import util.Rational
 import util.disjoint
 
 import cuvee.core._
@@ -174,16 +175,19 @@ object Normalize:
         distinct(terms(exprs))
 
       case Ints.lt(left, right) =>
-        lt(term(left), term(right))
+        poly(term(left), term(right)).lt
 
       case Reals.lt(left, right) =>
-        lt(term(left), term(right))
+        poly(term(left), term(right)).lt
 
       case Ints.le(left, right) =>
-        le(term(left), term(right))
+        poly(term(left), term(right)).le
 
       case Reals.le(left, right) =>
-        le(term(left), term(right))
+        poly(term(left), term(right)).le
+
+      case App(fun, inst, typ, args) if phi.isArith =>
+        arith(fun, inst, typ, terms(args))
 
       case Ints.div(left, right) =>
         div(term(left), term(right))
@@ -214,9 +218,6 @@ object Normalize:
 
       case Prop(op, args) =>
         prop(op, terms(args))
-
-      case Note(expr, attrs) =>
-        note(term(expr), attrs)
 
       case Eps(updates) =>
         eps(phi.typ, upds(updates))
@@ -260,17 +261,15 @@ object Normalize:
       case Not(psi) => psi
       case _        => Not(phi)
 
-  // left < right on Int or Real, by the type of the sides
-  def lt(left: Expr, right: Expr): Expr =
-    if left.typ == Sort.int
-    then Ints.lt(left, right)
-    else Reals.lt(left, right)
+  // the difference right - left of the sides of a comparison as a normalized polynomial, the comparison is 0 < it or
+  // 0 <= it in normal form (see Poly.lt, Poly.le)
+  def poly(left: Expr, right: Expr): Poly =
+    (Poly.from(right) - Poly.from(left)).normalize
 
-  // left <= right on Int or Real, by the type of the sides
-  def le(left: Expr, right: Expr): Expr =
-    if left.typ == Sort.int
-    then Ints.le(left, right)
-    else Reals.le(left, right)
+  // a sum, difference, negation, or product in normal form, the term of its normalized polynomial, from which
+  // Poly.from reads it back without normalizing
+  def arith(fun: Fun, inst: List[Type], typ: Type, args: List[Expr]): Expr =
+    Poly.from(App(fun, inst, typ, args)).normalize.toExpr
 
   // equal terms, literals, and the truth values are decided; an equation with true is the other side, one with false
   // its negation; a conditional is lifted over the equation, e.g. ite(c, 1, 0) == 0 is ite(c, false, true), which is
@@ -408,16 +407,6 @@ object Normalize:
 
   def prop(op: Name, args: List[Expr]): Expr =
     Prop(op, args)
-
-  // a formula decided to true or false has no annotations, which would hide it from the comparisons with true and
-  // false; nested annotations are merged, (! (! e a) b) is (! e a b), as in the parser
-  def note(expr: Expr, attrs: Attrs): Expr =
-    expr match
-      case True               => True
-      case False              => False
-      case _ if attrs.isEmpty => expr
-      case Note(arg, attrs_)  => Note(arg, attrs_ ++ attrs)
-      case _                  => Note(expr, attrs)
 
   // a choice, the update of a trace: nested choices are flattened, cases with equal results are merged by the
   // disjunction of their guards, and a single case is its result; without cases, the result of type `typ` is not

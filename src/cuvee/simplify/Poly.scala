@@ -2,6 +2,7 @@ package cuvee.simplify
 
 import util.Rational
 import cuvee.core._
+import cuvee.core.Expr.given
 
 // a coefficient times the product of its factors, the subterms that are no arithmetic (see Poly), in the order in
 // which they occur; not normalized: factors may repeat and the coefficient may be 0, normal forms are left to the
@@ -49,6 +50,44 @@ case class Poly(sort: Type, const: Rational, monos: List[Mono]):
       for m <- monos; n <- that.monos
       yield m * n
     Poly.from(sort, const * that.const, monos.map(_ * that.const) ++ that.monos.map(_ * const) ++ products)
+
+  // the normal form: the factors of each monomial in the order of terms (see Expr.structural), monomials with the
+  // same factors merged, those with coefficient 0 dropped, and the monomials in the order of their factors; its term
+  // (see toExpr) is read back into the same polynomial by Poly.from
+  def normalize: Poly =
+    val merged =
+      monos
+        .map(mono => Mono(mono.coeff, mono.factors.sorted))
+        .groupMapReduce(_.factors)(_.coeff)(_ + _)
+        .collect { case (factors, coeff) if !coeff.isZero => Mono(coeff, factors) }
+        .toList
+        .sortBy(_.factors)(using Ordering.Implicits.seqOrdering[List, Expr])
+    Poly.from(sort, const, merged)
+
+  // the monomials and the constant with positive coefficients, e.g. 2 * y of 2 * y - x - 1
+  def positive: Poly =
+    Poly.from(sort, if const.isPositive then const else Rational(0), monos.filter(_.coeff.isPositive))
+
+  // the monomials and the constant with negative coefficients, negated, e.g. x + 1 of 2 * y - x - 1
+  def negative: Poly =
+    (-this).positive
+
+  // 0 < this in normal form: decided if the polynomial is constant, otherwise negative < positive, whose sides have
+  // positive coefficients only, e.g. x + 1 < 2 * y for 2 * y - x - 1
+  def lt: Expr =
+    if monos.isEmpty
+    then if const.isPositive then True else False
+    else if sort == Sort.int
+    then Ints.lt(negative.toExpr, positive.toExpr)
+    else Reals.lt(negative.toExpr, positive.toExpr)
+
+  // 0 <= this likewise
+  def le: Expr =
+    if monos.isEmpty
+    then if const.isNegative then False else True
+    else if sort == Sort.int
+    then Ints.le(negative.toExpr, positive.toExpr)
+    else Reals.le(negative.toExpr, positive.toExpr)
 
   // the monomials in their order, then the constant unless it is 0 and there are monomials
   def toExpr: Expr =

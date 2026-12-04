@@ -993,12 +993,10 @@ class Parser(private var init: State):
       case List(Id("/"), Dec(num), Dec(den)) if !Rational.decimal(den).isZero =>
         Lit(Rational.decimal(num) / Rational.decimal(den), Sort.real)
 
-      // annotations inside terms, e.g. (! e :weight 0) in models of z3, the values as they are written, also those of
-      // :pattern, which are not resolved as terms here (unlike those of assertions, see assertion)
+      // annotations inside terms are parsed but discarded, e.g. (! e :weight 0) in models of z3
       case List(Id("!"), arg, attrs*) =>
-        val attrs_ = Parser.annotation(attrs.toList)
-        val arg_ = expr(scope, arg)
-        if attrs_.isEmpty then arg_ else Note(arg_, attrs_)
+        Parser.annotations(attrs.toList)
+        expr(scope, arg)
 
       // negative literals, as printed by the printer
       case List(Id("-"), Num(digits)) =>

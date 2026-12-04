@@ -165,10 +165,6 @@ case class Context(
   // x == y
   def assume(phi: Expr): Context =
     phi match
-      // annotations are no facts, the theories get the annotated formula
-      case Note(phi_, _) =>
-        assume(phi_)
-
       case Eq(e1, e2) if e1 == e2 =>
         this
 
@@ -179,14 +175,6 @@ case class Context(
         copy(facts = Context.renormalize(classes, classes_, facts_), classes = classes_, linear = linear.assume(phi), rules = Context.rules(phi) ++ rules).fix(phi)
 
   def deny(phi: Expr): Context =
-    phi match
-      case Note(phi_, _) =>
-        deny(phi_)
-
-      case _ =>
-        deny_(phi)
-
-  def deny_(phi: Expr): Context =
     val classes_ = classes.deny(phi)
     val facts_ = facts.deny(phi)
     copy(facts = Context.renormalize(classes, classes_, facts_), classes = classes_, linear = linear.deny(phi)).fix(phi)
@@ -231,9 +219,6 @@ case class Context(
       case (True :: pos, neg) =>
         assume(pos, neg)
 
-      case (Note(phi, _) :: pos, neg) =>
-        assume(phi :: pos, neg)
-
       case (Not(phi) :: pos, neg) =>
         assume(pos, phi :: neg)
 
@@ -245,9 +230,6 @@ case class Context(
 
       case (Nil, False :: neg) =>
         assume(Nil, neg)
-
-      case (Nil, Note(phi, _) :: neg) =>
-        assume(Nil, phi :: neg)
 
       case (Nil, Not(phi) :: neg) =>
         assume(List(phi), neg)

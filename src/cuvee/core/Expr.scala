@@ -23,7 +23,6 @@ sealed trait Expr:
       case As(arg, typ)                             => As(f(arg), typ)
       case Diff(xs, arg)                            => Diff(xs, f(arg))
       case Old(arg)                                 => Old(f(arg))
-      case Note(arg, attrs)                         => Note(f(arg), attrs.map(f))
       case Prop(op, args)                           => Prop(op, args.map(f))
       case Trace(inits, deps, accs, bound, results) => Trace(inits.map(f), deps.map(f), accs, bound, results.map(f))
       case Component(trace, i)                      => Component(f(trace), i)
@@ -185,14 +184,6 @@ case class Diff(xs: List[Var], expr: Expr) extends Expr:
 // the value of `expr` at the entry of the enclosing procedure, where the global variables have their initial values,
 // eliminated by `Old.elim` before verification
 case class Old(expr: Expr) extends Expr:
-  def params = expr.params
-  def free = expr.free
-  def funs = expr.funs
-  def typ = expr.typ
-
-// a term with annotations, (! expr attrs) of SMT-LIB, e.g. :named or :pattern; the values of the attributes may be
-// expressions, which map visits after `expr`, or other values, which are kept as they are
-case class Note(expr: Expr, attrs: Attrs) extends Expr:
   def params = expr.params
   def free = expr.free
   def funs = expr.funs
