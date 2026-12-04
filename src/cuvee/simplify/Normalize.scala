@@ -1,6 +1,7 @@
 package cuvee.simplify
 
 import util.Name
+import util.disjoint
 
 import cuvee.core._
 
@@ -155,49 +156,109 @@ object Normalize:
     (xs_, su(body))
 
   // the context-free rules of an atom among the antecedents or succedents, by the kind of the expression, each in a
-  // helper of its own; negations and the forms of comparisons are taken care of by flatten; the result is flattened
-  // again if it differs, so the rules must be a normal form, i.e. applying them again changes nothing, and may give
-  // true, false, or a formula built by the connectives
+  // helper of its own, after the arguments are normalized (see term); negations and the forms of comparisons are taken
+  // care of by flatten; the result is flattened again if it differs, so the rules must be a normal form, i.e. applying
+  // them again changes nothing, and may give true, false, or a formula built by the connectives
   def literal(phi: Expr): Expr =
     phi match
+      case _: Var | _: Lit =>
+        phi
+
       case Eq(left, right) =>
-        eq(left, right)
+        eq(term(left), term(right))
+
+      case Eqv(left, right) =>
+        eq(term(left), term(right))
 
       case Distinct(exprs) =>
-        distinct(exprs)
+        distinct(terms(exprs))
 
       case Ints.lt(left, right) =>
-        lt(left, right)
+        lt(term(left), term(right))
 
       case Reals.lt(left, right) =>
-        lt(left, right)
+        lt(term(left), term(right))
 
       case Ints.le(left, right) =>
-        le(left, right)
+        le(term(left), term(right))
 
       case Reals.le(left, right) =>
-        le(left, right)
+        le(term(left), term(right))
+
+      case Ints.div(left, right) =>
+        div(term(left), term(right))
+
+      case Ints.mod(left, right) =>
+        mod(term(left), term(right))
+
+      case Ite(test, left, right) =>
+        ite(term(test), term(left), term(right))
+
+      case Select(base, index) =>
+        select(term(base), term(index))
+
+      case Store(base, index, value) =>
+        store(term(base), term(index), term(value))
 
       case Is(expr, fun) =>
-        is(expr, fun)
+        is(term(expr), fun)
+
+      case As(expr, typ) =>
+        as(term(expr), typ)
+
+      case Diff(xs, expr) =>
+        diff(xs, term(expr))
 
       case Old(expr) =>
-        old(expr)
+        old(term(expr))
 
       case Prop(op, args) =>
-        prop(op, args)
+        prop(op, terms(args))
 
       case Note(expr, attrs) =>
-        note(expr, attrs)
+        note(term(expr), attrs)
 
       case Eps(updates) =>
-        eps(updates)
+        eps(phi.typ, upds(updates))
+
+      case Lam(bound, body, typ) =>
+        lam(bound, term(body), typ)
+
+      case Let(bound, args, body) =>
+        let(bound, terms(args), term(body))
 
       case App(fun, inst, typ, args) =>
-        app(fun, inst, typ, args)
+        app(fun, inst, typ, terms(args))
 
+      // the combinators of trace equation systems, matches, and recursive functions, their parts normalized
       case _ =>
-        phi
+        phi.map(term)
+
+  // an argument in normal form: a formula as a clause (see normalize), also an atom, so that e.g. the test of ite is
+  // in the same form as the formulas around, other terms by the rules of their kind (see literal)
+  def term(expr: Expr): Expr =
+    if expr.typ == Sort.bool
+    then normalize(expr)
+    else literal(expr)
+
+  def terms(exprs: List[Expr]): List[Expr] =
+    exprs.map(term)
+
+  // a case of a choice, its guard and its result normalized
+  def upd(upd: Upd): Upd =
+    Upd(term(upd.cond), term(upd.rhs))
+
+  def upds(upds: List[Upd]): List[Upd] =
+    upds.map(upd)
+
+  // the negation of a formula built by a helper, e.g. of the equation with false; its form among the literals is that
+  // of flatten
+  def not(phi: Expr): Expr =
+    phi match
+      case True     => False
+      case False    => True
+      case Not(psi) => psi
+      case _        => Not(phi)
 
   // left < right on Int or Real, by the type of the sides
   def lt(left: Expr, right: Expr): Expr =
@@ -211,28 +272,201 @@ object Normalize:
     then Ints.le(left, right)
     else Reals.le(left, right)
 
+  // equal terms, literals, and the truth values are decided; an equation with true is the other side, one with false
+  // its negation; a conditional is lifted over the equation, e.g. ite(c, 1, 0) == 0 is ite(c, false, true), which is
+  // !c; lambdas are equal if their bodies are for all values of their variables, which are renamed apart
   def eq(left: Expr, right: Expr): Expr =
-    Eq(left, right)
+    (left, right) match
+      case _ if left == right =>
+        True
 
+      case (Lit(a, _), Lit(b, _)) =>
+        if a == b then True else False
+
+      case (True, False) | (False, True) =>
+        False
+
+      case (_, True)  => left
+      case (True, _)  => right
+      case (_, False) => not(left)
+      case (False, _) => not(right)
+
+      case (Ite(test, a, b), d) =>
+        ite(test, eq(a, d), eq(b, d))
+
+      case (d, Ite(test, a, b)) =>
+        ite(test, eq(d, a), eq(d, b))
+
+      case (Lam(xs, body, _), Lam(ys, body_, _)) if xs.length == ys.length =>
+        val (zs, re) = Subst.rename(xs, (body.free -- xs) ++ (body_.free -- ys))
+        All(zs, eq(re(body), Subst.from(ys, zs)(body_)))
+
+      case _ =>
+        Eq(left, right)
+
+  // false if two of the expressions are equal, true if all of them are pairwise different, e.g. literals, two
+  // expressions are distinct exactly if they are not equal
   def distinct(exprs: List[Expr]): Expr =
-    Distinct(exprs)
+    val eqs = for case a :: rest <- exprs.tails.toList; b <- rest yield eq(a, b)
 
+    if eqs contains True
+    then False
+    else if eqs forall (_ == False)
+    then True
+    else
+      exprs match
+        case List(a, b) => not(Eq(a, b))
+        case _          => Distinct(exprs)
+
+  // SMT-LIB semantics: for n != 0, m = n * (m div n) + (m mod n) with 0 <= m mod n < |n|, division by zero is
+  // unspecified and therefore left alone
+  def div(left: Expr, right: Expr): Expr =
+    (left, right) match
+      case (Lit(m: BigInt, _), Lit(n: BigInt, _)) if n != 0 =>
+        val r = m mod n.abs
+        Lit((m - r) / n, Sort.int)
+
+      case (_, Lit(n: BigInt, _)) if n == 1 =>
+        left
+
+      case (_, Lit(n: BigInt, _)) if n == -1 =>
+        Ints.uminus(left)
+
+      case _ =>
+        Ints.div(left, right)
+
+  def mod(left: Expr, right: Expr): Expr =
+    (left, right) match
+      case (Lit(m: BigInt, _), Lit(n: BigInt, _)) if n != 0 =>
+        Lit(m mod n.abs, Sort.int)
+
+      case (_, Lit(n: BigInt, _)) if n == 1 || n == -1 =>
+        Ints.zero
+
+      case _ =>
+        Ints.mod(left, right)
+
+  def ite(test: Expr, left: Expr, right: Expr): Expr =
+    (test, left, right) match
+      case (True, _, _)       => left
+      case (False, _, _)      => right
+      case _ if left == right => left
+      case (_, True, False)   => test
+      case (_, False, True)   => not(test)
+      case _                  => Ite(test, left, right)
+
+  // read over write, and beta reduction of lambdas
+  def select(base: Expr, index: Expr): Expr =
+    base match
+      case Store(_, `index`, value) =>
+        value
+
+      case Lam(List(x), body, _) =>
+        Subst.from(List(x), List(index))(body)
+
+      case Store(base_, index_, _) if eq(index_, index) == False =>
+        Select(base_, index)
+
+      case _ =>
+        Select(base, index)
+
+  def store(base: Expr, index: Expr, value: Expr): Expr =
+    (base, value) match
+      // overwritten
+      case (Store(base_, `index`, _), _) =>
+        Store(base_, index, value)
+
+      // writes back what is already stored
+      case (_, Select(`base`, `index`)) =>
+        base
+
+      case _ =>
+        Store(base, index, value)
+
+  // the tester of the constructor `fun` holds for an application of `fun` itself; that it fails for an application of
+  // another constructor needs to know that the other function is one, i.e. the datatypes
   def is(expr: Expr, fun: Fun): Expr =
-    Is(expr, fun)
+    expr match
+      case App(`fun`, _, _, _) => True
+      case _                   => Is(expr, fun)
 
+  // nested annotations of the type are one, the inner one states the same type after type checking
+  def as(expr: Expr, typ: Type): Expr =
+    expr match
+      case As(expr_, _) => As(expr_, typ)
+      case _            => As(expr, typ)
+
+  // derivatives are computed by Derivative, which is no normalization
+  def diff(xs: List[Var], expr: Expr): Expr =
+    Diff(xs, expr)
+
+  // the value at the entry of the procedure differs only in the values of the variables
   def old(expr: Expr): Expr =
-    Old(expr)
+    if expr.free.isEmpty
+    then expr
+    else Old(expr)
 
   def prop(op: Name, args: List[Expr]): Expr =
     Prop(op, args)
 
+  // a formula decided to true or false has no annotations, which would hide it from the comparisons with true and
+  // false; nested annotations are merged, (! (! e a) b) is (! e a b), as in the parser
   def note(expr: Expr, attrs: Attrs): Expr =
-    Note(expr, attrs)
+    expr match
+      case True               => True
+      case False              => False
+      case _ if attrs.isEmpty => expr
+      case Note(arg, attrs_)  => Note(arg, attrs_ ++ attrs)
+      case _                  => Note(expr, attrs)
 
-  // a choice of formulas, the update of a trace of Bool
-  def eps(updates: List[Upd]): Expr =
-    Eps(updates)
+  // a choice, the update of a trace: nested choices are flattened, cases with equal results are merged by the
+  // disjunction of their guards, and a single case is its result; without cases, the result of type `typ` is not
+  // specified; only cases with equal results are merged (ideas/database.md, "Conditional stores")
+  def eps(typ: Type, updates: List[Upd]): Expr =
+    val merged = Eps.flatten(updates).foldLeft(List.empty[Upd])(merge)
 
-  // the other applications, e.g. comparisons and predicates
+    merged match
+      case Nil               => Unspecified(typ)
+      case List(Upd(_, rhs)) => rhs
+      case _                 => Eps(merged)
+
+  // the cases `merged` with the case `upd` added: a case with an equal result takes the disjunction of both guards,
+  // normalized right away
+  def merge(merged: List[Upd], upd: Upd): List[Upd] =
+    merged.indexWhere(other => eq(other.rhs, upd.rhs) == True) match
+      case -1 =>
+        merged :+ upd
+
+      case i =>
+        val Upd(cond, rhs) = merged(i)
+        merged.updated(i, Upd(normalize(Or(List(cond, upd.cond))), rhs))
+
+  // eta reduction: the lambda of array type that selects the elements of an array is that array, but not one of
+  // function type; and the lambda that applies a function value to its variables is that function value
+  def lam(bound: List[Var], body: Expr, typ: Type): Expr =
+    (bound, body, typ) match
+      case (List(x), Select(base, index), Sort(Con.array, _)) if index == x && !base.free.contains(x) =>
+        base
+
+      case (_, Apply(f, args), _) if args == bound && (bound disjoint f.free) =>
+        f
+
+      case _ =>
+        Lam(bound, body, typ)
+
+  // unused bindings are dropped
+  def let(bound: List[Var], args: List[Expr], body: Expr): Expr =
+    val pairs = (bound zip args).filter((x, _) => body.free contains x)
+    if pairs.isEmpty
+    then body
+    else Let(pairs.map(_._1), pairs.map(_._2), body)
+
+  // beta reduction of applications of function values; selectors of constructor applications need the datatypes,
+  // which the normal form does not know
   def app(fun: Fun, inst: List[Type], typ: Type, args: List[Expr]): Expr =
-    App(fun, inst, typ, args)
+    App(fun, inst, typ, args) match
+      case Apply(Lam(bound, body, _), args_) =>
+        Subst.from(bound, args_)(body)
+
+      case expr =>
+        expr
