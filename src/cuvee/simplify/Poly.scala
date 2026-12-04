@@ -3,6 +3,7 @@ package cuvee.simplify
 import util.Rational
 import cuvee.core._
 import cuvee.core.Expr.given
+import scala.math.Ordering.Implicits.seqOrdering
 
 // a monomial, its coefficient and its factors, and a polynomial, its constant and its monomials (see object Poly)
 type Mono = (Rational, List[Expr])
@@ -82,8 +83,7 @@ object Poly:
     val sorted = monos.map((coeff, factors) => (coeff, factors.sorted))
     val coeffs = sorted.groupMapReduce(_._2)(_._1)(_ + _)
     val nonzero = coeffs.toList.collect { case (factors, coeff) if !coeff.isZero => (coeff, factors) }
-    val order = Ordering.Implicits.seqOrdering[List, Expr]
-    (const, nonzero.sortBy(_._2)(using order))
+    (const, nonzero.sortBy(_._2))
 
   // the monomials and the constant with negative coefficients, negated, and those with positive ones, the sides of a
   // comparison with positive summands only, e.g. x + 1 and 2 * y of 2 * y - x - 1

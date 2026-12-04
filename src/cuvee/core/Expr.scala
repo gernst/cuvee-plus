@@ -113,6 +113,11 @@ object Expr:
     for (typ, index) <- types.zipWithIndex
     yield Var(Name(name, Some(index)), typ)
 
+  // the variables `xs` with their base names and the indices offset, offset + 1, ...
+  def vars(xs: List[Var], offset: Int) =
+    for (x, index) <- xs.zipWithIndex
+    yield Var(x.name.withIndex(offset + index), x.typ)
+
 case class Var(name: Name, typ: Type) extends Expr:
   def params = typ.params
   def free = Set(this)
