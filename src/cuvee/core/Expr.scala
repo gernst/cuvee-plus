@@ -113,11 +113,6 @@ object Expr:
     for (typ, index) <- types.zipWithIndex
     yield Var(Name(name, Some(index)), typ)
 
-  // the variables `xs` with their base names and the indices offset, offset + 1, ...
-  def vars(xs: List[Var], offset: Int) =
-    for (x, index) <- xs.zipWithIndex
-    yield Var(x.name.withIndex(offset + index), x.typ)
-
 case class Var(name: Name, typ: Type) extends Expr:
   def params = typ.params
   def free = Set(this)
@@ -155,6 +150,7 @@ object App:
 // the compound expressions cache their hash (lazy, the generated one of case classes), since the memos and classes of
 // the engines hash large terms, e.g. the traces of -teq substituted throughout a goal, at every lookup
 case class App(fun: Fun, inst: List[Type], typ: Type, args: List[Expr]) extends Expr:
+  override lazy val hashCode: Int = scala.runtime.ScalaRunTime._hashCode(this)
   def params = inst.params ++ args.params
   def free = args.free
   def funs = args.funs + fun

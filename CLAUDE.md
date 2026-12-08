@@ -168,6 +168,20 @@ or solvers consume.
   bound to terms over them, expressions are written back over the variables in
   scope; with `-slice`, the head of a loop is its trace equation system
   (`TEQ.head`), attached as an invariant.
+- **The new simplifier (package `simplify`) keeps terms in normal form:**
+  a step that changes a term and may take it out of normal form normalizes
+  it again, by the rule of the reason for the change (e.g. the branch of an
+  `ite` whose test the context decides, the polynomial of a term where a
+  solution is substituted into it), not by normalizing everything
+  again. The boolean structure (conjunctions, disjunctions, clauses) is
+  exempt, since contexts take it apart in any form.
+- **Choices of the new simplifier must agree on one order** (`simplify.Order`):
+  the variable an equation is solved for, the solutions substituted into
+  arithmetic (all factors less than the variable), the roots of classes, and
+  the arguments that ordered rules permute. Solutions in terms of each other
+  made the rounds cycle (each substitution changed which variable the next
+  equation was solved for); check new substitutions with
+  `-debug simplify`, which prints the size per round.
 - **Simplifier helpers are local.** Each normalizes its own constructor, in
   one step, building with the normalizing helpers (`not(...)`, not
   `Not(...)`). The outer loops iterate. No global normal forms other than the

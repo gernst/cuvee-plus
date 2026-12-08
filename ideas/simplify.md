@@ -135,6 +135,10 @@ After CC(X) (Conchon, Contejean, Kanig, Lescuyer, the core of Alt-Ergo; to read,
 - **Classes**: union–find, congruence by use-lists from leaves to the terms that use them, instead of renormalizing
   facts; two hooks on a merge, local to the two classes: constructor terms of different constructors are distinct
   (inconsistency), terms of the same constructor merge their arguments (injectivity).
+- **The classes live inside the context** (`simplify.Context`), next to its list of facts, from whose equations they
+  are built; `assume` and `deny` stay the one way to add facts, and the context answers `implied`, `denied`, and
+  `inconsistent` with both. Roots in a fixed order: literals, then variables and constants, then other terms, smaller
+  ones first (`simplify.Order`); a term replaced by its root is normalized again by the rule of that reason.
 - **Polynomials are the one solvable theory**: `solve` isolates a variable (on Int only one with coefficient ±1),
   `subst` substitutes values, without conversion through terms.
 - **The simplex is the one relation**: inequalities over polynomials (also those moved from the goals), inconsistency
