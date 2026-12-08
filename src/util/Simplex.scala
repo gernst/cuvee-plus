@@ -94,9 +94,9 @@ case class Simplex[A](
           val bound = Delta(con.form.const, -delta)
           if simplex.upper.get(s).exists(_ <= bound) then simplex else simplex.bounded(s, None, Some(bound))
 
-  // the bounds of the atom x that the constraints give it directly, as the bounds of its slack x, if any
-  def bounds(x: A): (Option[Delta], Option[Delta]) =
-    slacks.get(Map(x -> Rational(1))) match
+  // the bounds that the constraints give a linear part directly, as the bounds of its slack, if any (see linear)
+  def bounds(lin: Map[A, Rational]): (Option[Delta], Option[Delta]) =
+    slacks.get(lin) match
       case Some(s) => (lower.get(s), upper.get(s))
       case None    => (None, None)
 

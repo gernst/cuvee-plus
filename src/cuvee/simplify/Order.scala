@@ -9,12 +9,14 @@ import scala.math.Ordering.Implicits.infixOrderingOps
 // sides of equations (see Simplify.orient), the roots of classes (see Classes.orient), and the arguments that
 // ordered rules permute (see Rewrite)
 object Order:
-  // numbers by their values, variables and constants by their names, the digits in them by their values, e.g. i2
-  // before i10, other terms in the order of terms (see Expr.structural)
+  // numbers by their values, variables by their index, the order in which they were bound, so that an equation is
+  // solved for the variable bound last, then variables and constants by their names, the digits in them by their
+  // values, e.g. i2 before i10, other terms in the order of terms (see Expr.structural)
   def less(a: Expr, b: Expr): Boolean =
     (a, b) match
       case (Lit(n: BigInt, _), Lit(m: BigInt, _))                   => n < m
       case (Lit(n: Rational, _), Lit(m: Rational, _))               => n < m
+      case (x: Var, y: Var) if x.name.index != y.name.index         => x.name.index.getOrElse(-1) < y.name.index.getOrElse(-1)
       case (x: Var, y: Var) if x.name != y.name                     => natural(x.name.toString, y.name.toString)
       case (App(f, _, _, Nil), App(g, _, _, Nil)) if f.name != g.name => natural(f.name.toString, g.name.toString)
       case _                                                        => a < b

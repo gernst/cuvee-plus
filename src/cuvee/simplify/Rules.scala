@@ -19,9 +19,38 @@ object Rules:
   def from(rules: List[Rule]): Rules =
     Rules(rules.groupBy(_.lhs.fun))
 
-  // the rules that the simplifier knows of every problem, the peephole rules of the theories
-  val builtin: Rules =
-    from(ite ++ arrays)
+  // the rules of a problem: the peephole rules of the theories and the definitions of its functions
+  def apply(state: State): Rules =
+    from(ite ++ arrays ++ arithmetic ++ definitions(state))
+
+  // a remainder of a number that is less than the divisor is that number, e.g. (x + 2) mod 2^32 for 0 <= x <= 98
+  def arithmetic: List[Rule] =
+    val x = Var(Name("x", None), Sort.int)
+    val n = Var(Name("n", None), Sort.int)
+
+    List(
+      Rule("mod-range", App(Fun.int.mod, List(x, n)), x, List(Ints.le(Ints.zero, x), Ints.lt(x, n)), Nil)
+    )
+
+  // the definitions of the functions that are not recursive, also not through others, as rules that unfold them, by
+  // which e.g. a function of a prelude, truth(x) for x != 0 of C, reads as what it means
+  def definitions(state: State): List[Rule] =
+    val calls =
+      for (key, body) <- state.fundefs
+      yield key -> body.funs.map(fun => (fun.name, fun.arity)).filter(state.fundefs.contains)
+
+    // the definitions that `todo` call, transitively, besides those in `seen`
+    def reach(todo: List[(Name, Int)], seen: Set[(Name, Int)]): Set[(Name, Int)] =
+      todo match
+        case Nil                                   => seen
+        case key :: rest if seen.contains(key)     => reach(rest, seen)
+        case key :: rest                           => reach(calls(key).toList ++ rest, seen + key)
+
+    for
+      (key, body) <- state.fundefs.toList
+      if !reach(calls(key).toList, Set()).contains(key)
+      fun = state.funs(key)
+    yield Rule(fun.name.toString, App(state, fun, fun.formals), body, Nil, Nil)
 
   // conditionals with a decided test, equal branches, also of one class, the truth values as branches, a truth value
   // as one branch, which is a connective of the test and the other branch, and a read of a conditional array as the
@@ -49,7 +78,9 @@ object Rules:
       Rule("select-ite", App(Fun.select, List(Ite(c, a, b), i)), Ite(c, Select(a, i), Select(b, i)), Nil, Nil)
     )
 
-  // read over write, writes that are overwritten or write back what is stored already, writes to different indices
+  // read over write, at an index of the class of the written one by its pattern, also where conditional rules are not
+  // tried, and at one equal to it or different from it by the context, e.g. by the simplex for indices of arithmetic;
+  // writes that are overwritten or write back what is stored already, writes to different indices
   // in the order of their indices, the least one innermost, so that two sequences of writes of the same values are one,
   // and an array equal to itself with a write exactly if it stores that value already
   def arrays: List[Rule] =
@@ -61,6 +92,7 @@ object Rules:
 
     List(
       Rule("select-store", App(Fun.select, List(Store(a, i, v), i)), v, Nil, Nil),
+      Rule("select-store-equal", App(Fun.select, List(Store(a, j, v), i)), v, List(Eq(i, j)), Nil),
       Rule("select-store-other", App(Fun.select, List(Store(a, j, v), i)), Select(a, i), List(Not(Eq(i, j))), Nil),
       Rule("store-store", App(Fun.store, List(Store(a, i, v), i, w)), Store(a, i, w), Nil, Nil),
       Rule("store-select", App(Fun.store, List(a, i, Select(a, i))), a, Nil, Nil),
