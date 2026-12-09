@@ -103,7 +103,7 @@ case class Simplify(config: Config, state: State, rules: Rules, depth: Int, spli
   def simplify(ctx: Context, expr: Expr): Expr =
     val expr_ = once(ctx, expr)
     Debug.count("simplify step at depth " + depth)
-    Rewrite(state, rules, ctx, expr_, depth > 0, holds(ctx, _)) match
+    Rewrite(state, rules, ctx.classes, expr_, depth > 0, holds(ctx, _)) match
       case Some(expr__) =>
         Debug.count("simplify rewrite at depth " + depth)
         simplify(ctx, expr__)

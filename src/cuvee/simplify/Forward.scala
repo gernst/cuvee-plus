@@ -55,9 +55,9 @@ object Forward:
   // the instances of a rule with their generation, one more than that of the terms matched, by the bindings under
   // which each trigger matches one of its candidates, given with their generation, modulo the classes (see
   // Rewrite.bind)
-  def instances(ctx: Context, rule: Forward, candidates: List[List[(Expr, Int)]]): List[(Expr, Int)] =
+  def instances(classes: Classes, rule: Forward, candidates: List[List[(Expr, Int)]]): List[(Expr, Int)] =
     val Forward(vars, triggers, fact) = rule
-    for (Binding(su, _), generation) <- matches(ctx, triggers, candidates, fixed(triggers, vars), 0)
+    for (Binding(su, _), generation) <- matches(classes, triggers, candidates, fixed(triggers, vars), 0)
     yield (Subst.from(vars, vars.map(su))(fact), generation + 1)
 
   // the free variables of the triggers other than `vars` bound to themselves, so that they match only their class
@@ -71,7 +71,7 @@ object Forward:
   // the bindings by which each trigger matches one of its candidates, extending `binding`, with the greatest
   // generation of the terms matched
   def matches(
-      ctx: Context,
+      classes: Classes,
       triggers: List[Expr],
       candidates: List[List[(Expr, Int)]],
       binding: Binding,
@@ -84,8 +84,8 @@ object Forward:
       case (trigger :: triggers_, terms :: candidates_) =>
         for
           (term, generation_) <- terms
-          binding_ <- Rewrite.bind(ctx, trigger, term, binding)
-          result <- matches(ctx, triggers_, candidates_, binding_, generation max generation_)
+          binding_ <- Rewrite.bind(classes, trigger, term, binding)
+          result <- matches(classes, triggers_, candidates_, binding_, generation max generation_)
         yield result
 
       case _ =>

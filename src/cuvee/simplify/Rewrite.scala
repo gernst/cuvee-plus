@@ -15,14 +15,14 @@ case class Binding(su: Map[Var, Expr], unfolded: Boolean)
 object Rewrite:
   // the instance of the right-hand side of the first rule whose left-hand side matches `expr`, whose bindings are
   // ordered as it requires, and whose conditions hold by `holds`, a rule with conditions only if `conditional`
-  def apply(state: State, rules: Rules, ctx: Context, expr: Expr, conditional: Boolean, holds: Expr => Boolean): Option[Expr] =
+  def apply(state: State, rules: Rules, classes: Classes, expr: Expr, conditional: Boolean, holds: Expr => Boolean): Option[Expr] =
     expr match
       case App(fun, _, _, args) =>
         val results =
           for
             rule <- rules(fun).iterator
             if conditional || rule.conds.isEmpty
-            Binding(su, unfolded) <- bind(ctx, rule.lhs.args, args, Binding(Map(), false))
+            Binding(su, unfolded) <- bind(classes, rule.lhs.args, args, Binding(Map(), false))
             if rule.ordered.forall((x, y) => Order.less(su(x), su(y)))
             rhs = instantiate(state, su, rule.rhs)
             if !unfolded || Classes.size(rhs) <= Classes.size(expr)
@@ -34,15 +34,15 @@ object Rewrite:
         None
 
   // the bindings by which the patterns match the terms, extending `binding`
-  def bind(ctx: Context, pats: List[Expr], exprs: List[Expr], binding: Binding): List[Binding] =
+  def bind(classes: Classes, pats: List[Expr], exprs: List[Expr], binding: Binding): List[Binding] =
     (pats, exprs) match
       case (Nil, Nil) =>
         List(binding)
 
       case (pat :: pats, expr :: exprs) =>
         for
-          binding_ <- bind(ctx, pat, expr, binding)
-          binding__ <- bind(ctx, pats, exprs, binding_)
+          binding_ <- bind(classes, pat, expr, binding)
+          binding__ <- bind(classes, pats, exprs, binding_)
         yield binding__
 
       case _ =>
@@ -50,19 +50,19 @@ object Rewrite:
 
   // a variable binds the term or matches a term of the class of its binding, an application matches the members of
   // the class of the term that apply the same function, anything else matches itself
-  def bind(ctx: Context, pat: Expr, expr: Expr, binding: Binding): List[Binding] =
+  def bind(classes: Classes, pat: Expr, expr: Expr, binding: Binding): List[Binding] =
     val Binding(su, unfolded) = binding
     pat match
       case x: Var =>
         su.get(x) match
           case None                                          => List(Binding(su + (x -> expr), unfolded))
-          case Some(bound) if ctx.classes.equal(bound, expr) => List(binding)
+          case Some(bound) if classes.equal(bound, expr) => List(binding)
           case Some(_)                                       => Nil
 
       case App(fun, _, _, pats) =>
         for
-          case member @ App(`fun`, _, _, args) <- ctx.classes.classOf(expr)
-          binding_ <- bind(ctx, pats, args, Binding(su, unfolded || member != expr))
+          case member @ App(`fun`, _, _, args) <- classes.classOf(expr)
+          binding_ <- bind(classes, pats, args, Binding(su, unfolded || member != expr))
         yield binding_
 
       case _ if pat == expr =>

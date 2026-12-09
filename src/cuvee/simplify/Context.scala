@@ -97,12 +97,12 @@ case class Context(
           case (App(fun, _, _, _), position) <- rule.triggers.zipWithIndex
           if fun == term.fun
           candidates = instances_.candidates(rule.triggers).updated(position, List((term, generation)))
-          found <- Forward.instances(ctx, rule, candidates)
+          found <- Forward.instances(ctx.classes, rule, candidates)
         yield found
       val byRules =
         for
           rule <- rules
-          found <- Forward.instances(ctx, rule, instances_.candidates(rule.triggers))
+          found <- Forward.instances(ctx.classes, rule, instances_.candidates(rule.triggers))
         yield found
 
       (byTerms ++ byRules).distinct.foldLeft(ctx): (ctx, pair) =>
