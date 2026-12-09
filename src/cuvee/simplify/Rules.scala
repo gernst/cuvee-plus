@@ -16,12 +16,10 @@ case class Rules(rules: Map[Fun, List[Rule]]):
     rules.getOrElse(fun, Nil)
 
 object Rules:
-  def from(rules: List[Rule]): Rules =
-    Rules(rules.groupBy(_.lhs.fun))
-
   // the rules of a problem: the peephole rules of the theories and the definitions of its functions
   def apply(state: State): Rules =
-    from(ite ++ arrays ++ arithmetic ++ definitions(state))
+    val rules = ite ++ arrays ++ arithmetic ++ definitions(state)
+    Rules(rules.groupBy(_.lhs.fun))
 
   // a remainder of a number that is less than the divisor is that number, e.g. (x + 2) mod 2^32 for 0 <= x <= 98
   def arithmetic: List[Rule] =

@@ -55,3 +55,6 @@ dist/
 
 # editor backups
 *~
+
+# personal notes
+/notes/
