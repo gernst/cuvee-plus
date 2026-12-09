@@ -18,7 +18,7 @@ case class Rule(clause: Seqn, triggers: List[Expr]):
     val facts =
       for fact <- clause.facts
       yield fact.subst(substitution)
-    Seqn(Nil, facts)(None)
+    Seqn(Nil, facts)
 
 // forwarding as a theory of the context (ideas/simplify.md, "Instantiation, after resolution"): `patterns` give the
 // triggers of the clauses of the prelude; instances are made up to the generation `bound`; `support` says whether the

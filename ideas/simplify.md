@@ -53,29 +53,33 @@ enum Fact:
 - **Nodes are clauses with structure**: a fact `Node(Seqn(ys, gs))` is used like a quantified clause: its instances
   (below), and as a whole by lookup.
 
-## Parts, layers, and the context of a fact
+## One context per sequent, as a chain
 
-The facts of a node are arranged in a balanced tree of **parts** (as `nary` does): a leaf is a fact, a pair has two
-parts and the **layers** that each side contributes to the other.
+The facts of a sequent are simplified one after the other in one context, each in the context of the facts before it,
+simplified already, to which it is then added:
 
 ```
-context(left)  = base + layer(right)        -- right as it was
-context(right) = base + layer(left')        -- left simplified
+ctx₀ = base with the variables of the sequent and the terms of its facts known
+fᵢ'  = fᵢ simplified in ctxᵢ₋₁,   ctxᵢ = ctxᵢ₋₁ + fᵢ'
 ```
 
-- **A layer is a persistent snapshot** of the theories after its facts, sharing structure with its base (immutable
-  maps), together with its **delta**: what changed (merged classes, atoms with new bounds, new instances). A list of
-  maps per layer was the alternative; it buys nothing, since a layer whose base changes must be rebuilt anyway (its
-  merges and pivots depend on the base), and lookups through a list cost its depth.
-- **A fact never sees its own layer**: the context of a part excludes the part, so two facts cannot make each other
-  true. This is also why derived information is not simply kept when its facts change: `left` was simplified using
-  `right`, `right` using `left'`; the old layer of `right` with `left` again is circular.
-- **Reuse by identity**: a part remembers the context it was simplified in and its result; it is simplified again only
-  if its fact changed or its context is another object. Layers of parts that did not change are reused across rounds,
-  with everything they contain: classes, bounds, instances, rewrite equations. Later: only if the delta of the context
-  meets the terms of the fact (dirty literals), which turns the rounds into a worklist.
-- **The tree keeps its shape**: a leaf that becomes several facts becomes a subtree, one that becomes true an empty
-  part; the layers of the other parts stay valid.
+- **A fact never sees itself**, nor an instance derived from it, which arises only after it in the chain, so no
+  provenance is needed; of two facts that imply each other the later one goes.
+- **One context per sequent and round**, n additions of facts, each instance made and decided once along the chain;
+  the last context is that of the whole sequent, so an inconsistency is found by the last fact.
+- **Directions alternate**: a fact sees only those before it, so the rounds alternate the order, and over two rounds
+  each fact meets all others; the rounds end when a cheap round in each direction and the expensive round change
+  nothing. Lost: a fact implied only by facts before and after it together.
+- **Contexts are persistent values**: the context of a fact shares its structure with that of the facts before it.
+- **Replaced by measurement** (ACSL sample, Dec 9, 2026): the first version simplified the facts by halves (as the
+  first generation, each fact in the context of all others, about 2n contexts per sequent) and reused contexts across
+  rounds by identity. Reuse saved 5–15 % of the literals and changed no result; each of the 2n contexts decided the
+  instances it inherited anew, which dominated the time. The chain is faster on every task (e.g. `standard_init6`
+  53/53 in 11.7 s against a timeout at 20 s) and closes as many goals, one fewer on `half`.
+- **Interim, not the design**: a fact must see all its neighbours, which the chain does not (the lost case above is
+  the one fewer on `half`). Next: each fact in the context of the simplified prefix and the unsimplified suffix (the
+  latter built in reverse), combined temporarily by replaying the theory state of one side into the other, with the
+  instances generated once per round over the whole sequent, outside the contexts.
 
 ## The theories
 
@@ -107,7 +111,7 @@ the root of the class, the least member by the fixed order, is what the summary 
   just add equations.
 - **Unconditional rules** give equations valid everywhere; **conditional ones** are valid in the context where their
   conditions held and go with it. This keeps the decision that proved side conditions are not facts: what is kept is
-  the result of the rewrite, in the layer that justified it, dropped with that layer.
+  the result of the rewrite, in the context that justified it, dropped with that context.
 - **Bounded**: the rules terminate as rewriting (ordered rules, non-recursive definitions), each term adds its chain
   of rewrites; instances are bounded by generations.
 
@@ -120,8 +124,8 @@ Instantiating a quantified clause at the terms of the context is resolution with
   instances become facts: those that simplify, in the context, to a conjunction of literals (a unit) or to false (a
   conflict, which closes the sequent); the others stay pending until more facts decide them. The context stays a set of
   literals, Horn-like and readable, and instances do not add case distinctions.
-- **Normalized by the simplifier**, once, in the context where they are made: the layer is built by the simplifier, so
-  an instance is simplified like any formula (arithmetic, `ite`, rules), not decided by lookup.
+- **Normalized by the simplifier**, once, in the context where they are made: the context is built by the simplifier,
+  so an instance is simplified like any formula (arithmetic, `ite`, rules), not decided by lookup.
 - **Literals as triggers** (resolution on predicates): besides the term triggers (`:pattern`, or the least
   non-arithmetic applications that bind all variables), a literal of the clause matches a fact of the opposite sign,
   modulo the classes, e.g. `$Is(c, T)` against the fact `$Is(a, T)`.
@@ -137,7 +141,7 @@ Instantiating a quantified clause at the terms of the context is resolution with
 - **Cheap**: normalization, rewriting with unconditional rules and those whose conditions hold at depth 1, the
   theories, instances whose generation is within the cheap bound.
 - **Expensive**: side conditions at depth 3, case splits (accepted only if all cases close), more generations of
-  instances. Since layers persist, an expensive step done for a part is not repeated as long as its context is the same.
+  instances.
 - **Termination**: the rounds are bounded; rewriting terminates by the order; instances by generations.
 
 ## Output: the canonical summary
@@ -150,8 +154,8 @@ is true. At a `check-sat`, the facts are assertions again.
 ## Literature
 
 - **Colored e-graphs** (Singher, Itzhaky, arXiv 2305.19203, 2023; "Easter Egg", FMCAD 2024): one base congruence
-  relation and colored ones layered on it, one per assumption, sharing the terms; closest to the layers, but a flat
-  set of colors, not a tree following a formula, and not persistent across simplification rounds.
+  relation and colored ones layered on it, one per assumption, sharing the terms; closest to contexts that share
+  structure, but a flat set of colors, not following a formula.
 - **egg and egglog** (Willsey et al., POPL 2021; Zhang et al., PLDI 2023): equality saturation with extraction;
   egglog's semi-naive evaluation matches only new tuples, which makes e-matching incremental.
 - **Simplify and z3**: E-matching with triggers, generations, and new matches after merges (Detlefs, Nelson, Saxe
@@ -165,13 +169,13 @@ is true. At a `check-sat`, the facts are assertions again.
 - **Incremental maintenance**: DRed (Gupta, Mumick, Subrahmanian 1993) for replaced facts; persistent union-find
   (Conchon, Filliâtre 2007); CC(X) (Conchon et al.) for congruence with theories.
 
-New, as far as we know: a tree of contexts that follows the sequent, held at once and persistent across rounds, with
-the discipline that a fact never sees its own layer.
+New, as far as we know: contexts that follow the sequent, persistent values whose theories include forwarding, with
+the discipline that a fact never sees itself nor what was derived from it.
 
 ## State of the second generation (Dec 9, 2026)
 
-Implemented: steps 1–6 (`Seqn`, the theories with a new simplex, parts and layers reused by identity, forwarding as a
-theory, terms known across rounds, case splits), with these refinements found on the examples:
+Implemented: `Seqn`, the theories with a new simplex, one chained context per sequent, forwarding as a theory, case
+splits, with these refinements found on the examples:
 
 - **Known terms across rounds**: the terms that a sequent contained in any round stay known in its context, which
   replaces rewriting into the classes for the purpose of triggers (`sum` of Dafny is decided: its fuel and `LitInt`
@@ -181,20 +185,17 @@ theory, terms known across rounds, case splits), with these refinements found on
 - **Instances by conjuncts**: the unit literals of an instance are facts at once, each other conjunct waits on its
   own; conditionals count as undecided; the terms of pending instances are known one generation further.
 - **Watched literals**: a pending instance watches each literal by its theory (monomials of comparisons, terms for
-  merges, atoms), new facts signal the same, and a woken literal is looked up before the instance is simplified again.
+  merges, atoms), new facts signal the same, and a woken literal is looked up before the instance is simplified
+  again. Measured: without the watches (all pending instances after each fact) the tasks with instances take 1.5–2
+  times as long, two do not finish in 20 s.
 
-Results on the 20 ACSL tasks: 13 close as many goals as the first generation; `rev-2-n-u`, `eqn3`, `array_init`,
-`geo1` close fewer; `standard_init6` (53/53) and `partial_mod_count` take 13–20 s against 4–7 s. `max`: 116 lines
-after the push (first generation: 175–243), `sum` closed. SMT-LIB: all outputs sat, the largest `qlock` instances time
-out.
+Results on the 20 ACSL tasks: 15 close as many goals as the first generation, most in similar time; fewer:
+`rev-2-n-u` (27/35 against 34), `eqn3` (19 against 21), `partial_mod_count` (457 against 479), `half` and `geo1`
+(one each); slower: `standard_init6` (11.7 s against 3.7 s), `partial_mod_count` (14.9 s against 6.9 s). `max`: 114
+lines after the push (first generation: 175–243), `sum` closed. SMT-LIB (halves): all outputs sat, the largest `qlock`
+instances time out.
 
-**Measured cost**: deciding pending instances dominates (stack samples: `derive` and its lookups in most samples),
-since each of the about 2n contexts of the halves decides the instances it inherits anew. Reuse of contexts across
-rounds by identity reuses 5–15 % of the literals. Next: instances decided once per sequent with **provenance**, the
-facts they used, so that a half uses an instance fact only if its provenance does not contain a fact of that half;
-or a flat context per sequent with explanations in every theory, as SMT solvers have.
-
-## Steps
+## Steps (as planned; 3 and 7 were replaced by the chain, see "One context per sequent, as a chain")
 
 1. This plan; `Seqn` with building and printing; `-seqn` prints the summary without simplifying; examples read back.
 2. The theories: `seqn.Simplex`, the context (classes, simplex, literals, clauses, solutions); the cheap

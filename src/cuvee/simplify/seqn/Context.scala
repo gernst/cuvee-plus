@@ -16,8 +16,8 @@ import scala.math.Ordering.Implicits.seqOrdering
 // substituted inside arithmetic (see Simplify.solve); `conflict` records two facts outside the simplex that contradict
 // each other; `scope` are the free variables of the facts, apart from which bound variables are renamed;
 // `forwarding` keeps the instances of the clauses at the terms of the facts (see Forwarding, Simplifier.settle);
-// a context is a persistent value, so the context of a part of a sequent shares its structure with its base (see
-// ideas/simplify.md, "Parts, layers, and the context of a fact")
+// a context is a persistent value, so the context of a fact shares its structure with that of the facts before it (see
+// Simplifier.facts)
 case class Context(
     classes: Classes,
     linear: Simplex[List[Expr]],

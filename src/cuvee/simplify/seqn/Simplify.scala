@@ -23,78 +23,41 @@ import cuvee.simplify.Simplify.poly
 // a phase of the simplifier of sequents (ideas/simplify.md, second generation): rules with conditions are tried while
 // `depth` is positive, their conditions simplified at depth - 1, so that the cheap phase (depth 1) decides them by
 // normalization, unconditional rules, and the context, and the expensive phase (depth 3) by conditional rules, too;
-// the contexts that it builds get the instances of their clauses if `instantiate` (see settle)
-case class Simplifier(config: Config, state: State, rules: Rules, depth: Int, instantiate: Boolean):
-  // a sequent simplified in a context: its variables are renamed apart from the scope of the context, its facts
-  // simplified each in the context of the others (see part), the result normalized by the laws of units, and the
-  // variables that literals define eliminated, after which it is simplified again, since its facts changed; what the
-  // last simplification learned is reused if it was in the same context (see Learned), the names of the variables
-  // included, which that one chose
+// the contexts that it builds get the instances of their clauses if `instantiate` (see settle); it simplifies the
+// facts of a sequent from the last to the first if `backward` (see facts)
+case class Simplifier(config: Config, state: State, rules: Rules, depth: Int, instantiate: Boolean, backward: Boolean):
+  // a sequent simplified in a context: its variables are renamed apart from the scope of the context, the terms of its
+  // facts are known there, its facts simplified one after the other (see facts), the result normalized by the laws of
+  // units, and the variables that literals define eliminated, after which it is simplified again, since its facts
+  // changed
   def simplify(ctx: Context, seqn: Seqn): Seqn =
-    val (xs, bound, parts) =
-      seqn.learned match
-        case Some(Learned(base, bound, parts)) if base eq ctx =>
-          (seqn.xs, bound, parts)
-
-        case _ =>
-          val (xs_, re) = Subst.rename(seqn.xs, ctx.scope)
-          val renamed =
-            for fact <- seqn.facts
-            yield fact.subst(re)
-          (xs_, ctx.bind(xs_), Part.of(renamed))
-
-    // the terms of the facts are known, at which the clauses of the context are instantiated
-    val known = settle(bound.know(parts.facts, Nil))
-    val (ys, parts_) = part(known, parts)
-    val bound_ = if ys.isEmpty then known else known.bind(ys)
-    val seqn_ = Seqn.normalize(xs ++ ys, parts_.facts)
+    val Seqn(xs, facts) = seqn
+    val (xs_, re) = Subst.rename(xs, ctx.scope)
+    val renamed =
+      for fact <- facts
+      yield fact.subst(re)
+    val known = settle(ctx.bind(xs_).know(renamed, Nil))
+    val (ys, facts_) = this.facts(known, renamed)
+    val seqn_ = Seqn.normalize(xs_ ++ ys, facts_)
     Seqn.define(seqn_) match
-      case Some(seqn__) =>
-        simplify(ctx, seqn__)
+      case Some(seqn__) => simplify(ctx, seqn__)
+      case None         => seqn_
 
-      case None if seqn_.facts == parts_.facts =>
-        Seqn(seqn_.xs, seqn_.facts)(Some(Learned(ctx, bound_, parts_)))
-
-      case None =>
-        seqn_
-
-  // the facts of parts simplified one after the other, each in the context of the others, those before it simplified
-  // already and those after it as they are, by halves: the left part in the context of the right one as it is, the
-  // right one in that of the left one simplified, so that each fact enters log n contexts and never its own; the
-  // variables that the simplified facts bind in the prefix of the sequent first; a context of a half is reused while
-  // its base is the same object and its facts are equal (see Halves), and a fact that simplified to itself in the same
-  // context at least as deep is not simplified again, so that only new and changed facts and those whose context
-  // changed are visited
-  def part(ctx: Context, part: Part): (List[Var], Part) =
-    part match
-      case Part.Empty =>
-        (Nil, part)
-
-      case Part.Leaf(_, Some((seen, depth_))) if (seen eq ctx) && depth_ >= depth =>
-        Debug.count("seqn reused at depth " + depth)
-        (Nil, part)
-
-      case Part.Leaf(fact, _) =>
-        val (xs, facts) = this.fact(ctx, fact)
-        facts match
-          case List(`fact`) if xs.isEmpty => (Nil, Part.Leaf(fact, Some((ctx, depth))))
-          case _                          => (xs, Part.of(facts))
-
-      case Part.Pair(left, right, halves) =>
-        val rightFacts = right.facts
-        val leftContext =
-          halves match
-            case Some(h) if (h.base eq ctx) && h.right == rightFacts => h.leftContext
-            case _                                                   => settle(ctx.assume(rightFacts))
-        val (xs, left_) = this.part(leftContext, left)
-        val leftFacts = left_.facts
-        val rightContext =
-          halves match
-            case Some(h) if (h.base eq ctx) && h.xs == xs && h.left == leftFacts => h.rightContext
-            case _                                                               => settle(ctx.bind(xs).assume(leftFacts))
-        val (ys, right_) = this.part(rightContext, right)
-        val halves_ = Halves(ctx, rightFacts, leftContext, xs, leftFacts, rightContext)
-        (xs ++ ys, Part.Pair(left_, right_, Some(halves_)))
+  // the facts of a sequent simplified one after the other in one context, each in the context of the facts before it,
+  // simplified already, to which it is then added, so that the context grows into that of the whole sequent, and a
+  // fact never sees itself nor an instance derived from it, which arise only after it; `backward` reverses the order,
+  // which the rounds alternate, so that each fact meets those after it in the next round; the variables that the
+  // simplified facts bind in the prefix of the sequent first
+  def facts(ctx: Context, facts: List[Fact]): (List[Var], List[Fact]) =
+    val ordered = if backward then facts.reverse else facts
+    val (_, xs, simplified) =
+      ordered.foldLeft((ctx, List[Var](), List[List[Fact]]())): (state, fact) =>
+        val (ctx, xs, simplified) = state
+        val (ys, facts_) = this.fact(ctx, fact)
+        val ctx_ = settle(ctx.bind(ys).assume(facts_))
+        (ctx_, xs ++ ys, facts_ :: simplified)
+    val inOrder = if backward then simplified else simplified.reverse
+    (xs, inOrder.flatten)
 
   // the context with its fresh instances processed (ideas/simplify.md, "Instantiation, after resolution"): each is
   // simplified as a fact by the cheap simplifier, which does not instantiate (see derive), which makes further instances
@@ -117,7 +80,7 @@ case class Simplifier(config: Config, state: State, rules: Rules, depth: Int, in
   // so that the instances at them can decide them, e.g. LitInt(0) == 0 for 1 < LitInt(0)
   def derive(ctx: Context, instance: Seqn, generation: Int): Context =
     Debug.count("seqn instance")
-    val normal = Simplifier(config, state, rules, Simplify.cheap, false)
+    val normal = Simplifier(config, state, rules, Simplify.cheap, false, backward)
     val (xs, facts) = normal.fact(ctx, Fact.Node(instance, false))
     val units =
       for
@@ -130,7 +93,7 @@ case class Simplifier(config: Config, state: State, rules: Rules, depth: Int, in
         if !units.contains(fact)
       yield fact match
         case Fact.Node(seqn, _)   => (seqn, generation)
-        case Fact.Literal(phi, _) => (Seqn(Nil, List(Fact.Literal(not(phi), false)))(None), generation)
+        case Fact.Literal(phi, _) => (Seqn(Nil, List(Fact.Literal(not(phi), false))), generation)
 
     val assumed = if units.isEmpty then ctx else ctx.bind(xs).assume(units, generation)
     if units.nonEmpty then Debug.count("seqn instance productive")
@@ -154,11 +117,7 @@ case class Simplifier(config: Config, state: State, rules: Rules, depth: Int, in
         val seqn_ = simplify(ctx, seqn)
         if ctx.implied(seqn_)
         then (Nil, Nil)
-        else
-          Seqn.nested(ctx.scope, seqn_.xs, (Nil, seqn_.facts), concl) match
-            // the node itself, with what it learned
-            case (Nil, List(Fact.Node(`seqn_`, `concl`))) => (Nil, List(Fact.Node(seqn_, concl)))
-            case flattened                                => flattened
+        else Seqn.nested(ctx.scope, seqn_.xs, (Nil, seqn_.facts), concl)
 
   // a formula inside a term, e.g. the test of a conditional, as the sequent of its goal
   def formula(ctx: Context, phi: Expr): Expr =
@@ -431,13 +390,14 @@ object Simplify extends Transform:
     Debug.stats("seqn", System.currentTimeMillis - start)
     (cmds_.flatten, last)
 
-  // the sequent simplified in the context `ctx`: cheap rounds as long as they change it, then an expensive round, and
-  // again, until the expensive round changes nothing either, at most `rounds` rounds in all; the terms that the
+  // the sequent simplified in the context `ctx`: cheap rounds as long as they change it, in alternating directions
+  // (see Simplifier.facts), then an expensive round, and again, until a cheap round in each direction and the
+  // expensive round change nothing, at most `rounds` rounds in all, then case splits; the terms that the
   // sequent contained in any round stay known in its context, so that rewriting does not lose the terms at which
   // triggers match, e.g. the fuel of a function of Dafny or LitInt(2) once it is 2 (ideas/simplify.md, "Rewriting into
   // the classes"); knowing a term asserts nothing, so this is sound also for terms with variables bound in the sequent
   def simplify(config: Config, state: State, rules: Rules, ctx: Context, seqn: Seqn): Seqn =
-    val cheap = Simplifier(config, state, rules, this.cheap, true)
+    val cheap = Simplifier(config, state, rules, this.cheap, true, false)
     val expensive = cheap.copy(depth = this.expensive)
     simplify(cheap, expensive, ctx, seqn, rounds)
 
@@ -447,14 +407,18 @@ object Simplify extends Transform:
     else
       Debug.count("seqn round")
       val known = ctx.know(Nil, seqn.literals)
+      val reversed = cheap.copy(backward = !cheap.backward)
+      val turned = expensive.copy(backward = reversed.backward)
       val seqn_ = cheap.simplify(known, seqn)
+      lazy val seqn__ = reversed.simplify(known, seqn)
+      lazy val seqn___ = expensive.simplify(known, seqn)
       if seqn_ != seqn
-      then simplify(cheap, expensive, known, seqn_, budget - 1)
-      else
-        val seqn__ = expensive.simplify(known, seqn)
-        if seqn__ == seqn
-        then split(cheap, known, seqn)
-        else simplify(cheap, expensive, known, seqn__, budget - 1)
+      then simplify(reversed, turned, known, seqn_, budget - 1)
+      else if seqn__ != seqn
+      then simplify(cheap, expensive, known, seqn__, budget - 1)
+      else if seqn___ != seqn
+      then simplify(reversed, turned, known, seqn___, budget - 1)
+      else split(cheap, known, seqn)
 
   // the sequent closed by a case split, if each case, a fact added, closes in cheap rounds (see Cases), the sequent as
   // it is otherwise, so that splits never make it larger
@@ -468,9 +432,9 @@ object Simplify extends Transform:
           cases.forall: phi =>
             val (ys, added) = Seqn.facts(facts.scope, phi, false)
             Debug.count("seqn case")
-            closes(cheap, ctx, Seqn(seqn.xs ++ ys, added ++ seqn.facts)(None), rounds)
+            closes(cheap, ctx, Seqn(seqn.xs ++ ys, added ++ seqn.facts), rounds)
       if proved
-      then Seqn(Nil, List(Fact.Literal(False, false)))(None)
+      then Seqn(Nil, List(Fact.Literal(False, false)))
       else seqn
 
   // whether cheap rounds close a sequent, as long as they change it, at most `budget`; several, since the terms at

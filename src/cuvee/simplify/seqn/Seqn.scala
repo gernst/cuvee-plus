@@ -6,9 +6,8 @@ import cuvee.simplify.Clause
 // a sequent in refutation form: the facts contradict each other, for all xs, i.e. the clause
 // forall xs. not (f₁ && ... && fₙ); a goal forall xs. A ==> C is the sequent of A and not C, the assertions at a
 // check-sat are the sequent of the assertions; the bound variables of a sequent are distinct from all variables in
-// its scope, which building ensures (see Seqn.facts) and steps that introduce binders must keep; `learned` is what
-// its last simplification learned (see Learned), which equality ignores, so that rounds compare the facts only
-case class Seqn(xs: List[Var], facts: List[Fact])(val learned: Option[Learned]):
+// its scope, which building ensures (see Seqn.facts) and steps that introduce binders must keep
+case class Seqn(xs: List[Var], facts: List[Fact]):
   // the sequent as a formula, readable: forall xs. antecedents ==> conclusions, where the facts marked as conclusions
   // are negated again (see Fact), and if there is none, the last literal among the facts, so that a clause reads as an
   // implication where it can
@@ -40,7 +39,7 @@ case class Seqn(xs: List[Var], facts: List[Fact])(val learned: Option[Learned]):
     val facts_ =
       for fact <- facts
       yield fact.subst(that)
-    Seqn(rename.lhs(xs), facts_)(None)
+    Seqn(rename.lhs(xs), facts_)
 
   // the literals among the facts, also those of nested sequents
   def literals: List[Expr] =
@@ -263,45 +262,8 @@ object Seqn:
         case _                      => false
     closed match
       case Some(fact) =>
-        Seqn(Nil, List(fact))(None)
+        Seqn(Nil, List(fact))
 
       case None =>
         val free = facts.flatMap(_.assumption.free).toSet
-        Seqn(xs.filter(free.contains), facts)(None)
-
-// what the last simplification of a sequent learned, so that the next one does not repeat it: the context it was
-// simplified in, that context with the variables of the sequent bound, and the parts of its facts
-case class Learned(base: Context, bound: Context, parts: Part)
-
-// the facts of a sequent arranged by halves (see Simplifier.part), with what their last simplification learned
-enum Part:
-  // a fact, and the context and depth in which it simplified to itself, if it did
-  case Leaf(fact: Fact, stable: Option[(Context, Int)])
-  // two parts and the contexts in which they were simplified (see Halves)
-  case Pair(left: Part, right: Part, halves: Option[Halves])
-  case Empty
-
-  def facts: List[Fact] =
-    this match
-      case Leaf(fact, _)        => List(fact)
-      case Pair(left, right, _) => left.facts ++ right.facts
-      case Empty                => Nil
-
-object Part:
-  // the facts by halves, nothing learned
-  def of(facts: List[Fact]): Part =
-    facts match
-      case Nil =>
-        Part.Empty
-
-      case List(fact) =>
-        Part.Leaf(fact, None)
-
-      case _ =>
-        val (left, right) = facts.splitAt(facts.length / 2)
-        Part.Pair(of(left), of(right), None)
-
-// the contexts of the halves of a pair of parts: the left one is `base` with the facts of the right part as they were
-// (`right`), the right one is `base` with the variables `xs` that the left part bound and its facts simplified
-// (`left`); each is reused while its base is the same object and its facts are equal
-case class Halves(base: Context, right: List[Fact], leftContext: Context, xs: List[Var], left: List[Fact], rightContext: Context)
+        Seqn(xs.filter(free.contains), facts)
