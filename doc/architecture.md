@@ -188,7 +188,7 @@ for every sink.
     [examples/boogie/horn](../examples/boogie/horn), whose procedures with a
     body have no contracts.
 - [`Prove`](../src/cuvee/prove/Prove.scala) (`-prove`) simplifies procedures by symbolic execution
-  ([`Slice`](../src/cuvee/prove/Slice.scala)), and rewrites assertions and function definitions to a fixpoint
+  ([`Slice`](../src/cuvee/prove/Slice.scala)), and rewrites assertions to a fixpoint
   under the facts of the context ([`Simplify`](../src/cuvee/prove/Simplify.scala)), with conditional rewrite rules
   ([`Rewrite`](../src/cuvee/prove/Rewrite.scala)), congruence closure and a simplex as its context, the views of traces of several accumulators, rules over whole congruence closure and a simplex as its context, the views of traces of several accumulators, rules over whole
   cycles and forward lemmas ([`Forward`](../src/cuvee/prove/Forward.scala)), see [prove.md](prove.md).

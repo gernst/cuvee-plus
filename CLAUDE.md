@@ -43,6 +43,9 @@ or solvers consume.
   benchmark definitions) keep the version and omit it from the message.
 - After each commit: `mill -i assembly; cp out/assembly.dest/out.jar cuvee.jar`.
 - Never commit the user's untracked scratch files (e.g. `*.dfy` at the root).
+- Insights and instructions go into this file, not into memory notes.
+- Design decisions are written into files (`ideas/`, `doc/`, plans) only when
+  the user says so; otherwise they are discussed in the conversation.
 - Every feature gets tests, preferably example files whose first line is
   their command line (`// ./Cuvee.sh <options> <file>`, `; ./Cuvee.sh ...` in
   SMT-LIB and SV-LIB) with the expected
@@ -168,6 +171,19 @@ or solvers consume.
   bound to terms over them, expressions are written back over the variables in
   scope; with `-slice`, the head of a loop is its trace equation system
   (`TEQ.head`), attached as an invariant.
+- **The cost of `-prove`** ([ideas/simplify.md](ideas/simplify.md)): the
+  simplifier is meant to be cheap and may repeat its rounds; expensive work
+  (forward lemmas, side conditions proved by simplification, `Context.fix`,
+  case splits) belongs to a phase of its own. Memos keyed by the context and
+  cached hashes of terms did not pay; measure with `-debug stats` before
+  optimizing.
+- **Function definitions pass through `-prove`** as they are; only those with
+  `:rw` or `:fold` give rules.
+- **Views of arithmetic as polynomials** (`Simplify.poly`, `simplify.Poly`)
+  match only at the operators of arithmetic (`Expr.isArith`), never at a
+  variable, a literal, or another application, which would become a
+  polynomial of one factor, be built back into the same term, and match
+  again without end.
 - **Simplifier helpers are local.** Each normalizes its own constructor, in
   one step, building with the normalizing helpers (`not(...)`, not
   `Not(...)`). The outer loops iterate. No global normal forms other than the
@@ -208,8 +224,14 @@ or solvers consume.
 - **Pretty printing:** wrap parenthesized documents in `Align(...)`.
 - **Imports:** import `cuvee.Error` and `cuvee.Debug` instead of using
   qualified names.
+- **Names** never appear both abbreviated and in long form: the core has
+  `Ex`, so there is no `Exists` (the alternatives among the conclusions of a
+  sequent in `simplify.Prop` are `Concl`).
 - **No local shorthand helpers** like `def e(expr: Expr) = expand(state, expr)`;
   write the call inline, e.g. `args.map(expand(state, _))`.
+- **Queries of Dafny** for `-prove` (examples/patterns): `dafny /compile:0
+  /proverLog:x-@PROC@.smt2 /normalizeNames:0 /emitDebugInformation:1`;
+  without the last option the axioms carry no `:qid`.
 - **Dafny output need not be valid Dafny,** e.g. tuple selectors print as
   `tuple2_1(p)`, not `p.1`; do not fix such cases unless asked.
 - **Test catches the bug?** Stash only the fix, run
