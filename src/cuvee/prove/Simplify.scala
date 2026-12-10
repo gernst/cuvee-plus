@@ -18,6 +18,7 @@ import util.intersects
 object Simplify:
   // `ctx` is an empty context, which provides the rewrite rules;
   // the antecedents of assertions are assumed in the context of their succedents during simplification;
+  // other commands, e.g. function definitions, are kept as they are;
   // rules whose results grow, e.g. f(x) = f(f(x)), may exhaust the stack before the bound on the steps of the context
   // is reached (see Rewrite.apply), which is reported in the same way
   def simplify(config: Config, state: State, ctx: Context, cmd: Cmd): Cmd =
@@ -25,9 +26,6 @@ object Simplify:
       cmd match
         case Assert(justify, params, phi, attrs) =>
           Assert(justify, params, apply(config, state, ctx.copy(polarity = Some(true)), Normalize(phi)), attrs)
-
-        case DefineFun(fun, body, attrs) =>
-          DefineFun(fun, simplify(config, state, ctx, body), attrs)
 
         case _ =>
           cmd
@@ -40,9 +38,12 @@ object Simplify:
   // and which are simplified again as long as they change, e.g. the equations of let are then known in the context;
   // normalizing before simplification removes let at positions with a polarity, whose body is neutral otherwise
   def apply(config: Config, state: State, ctx: Context, phi: Expr): Expr =
+    Debug.count("round")
     val phi_ = Normalize(simplify(config, state, ctx, phi))
     if phi_ == phi
-    then phi
+    then
+      Debug.count("round unchanged")
+      phi
     else apply(config, state, ctx, phi_)
 
   // each of `exprs` on its own in the same context, e.g. the arguments of a function
@@ -556,6 +557,7 @@ object Simplify:
   // an integer- or real-valued term as a polynomial (not normalized), its leaves simplified (see Arith.toPoly), the
   // solved variables among them replaced by their solutions (see Classes.substitute)
   def poly(config: Config, state: State, ctx: Context, ring: Ring, expr: Expr): Poly =
+    Debug.count("poly simplify")
     Arith.toPoly(ring, expr, leaf(config, state, ctx, _))
 
   // a leaf of arithmetic simplified, as its solution if it has one (see Classes.value)

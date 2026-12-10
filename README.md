@@ -173,8 +173,8 @@ lists them.
 - **Splitting** (`-split`): goals and lemmas are split into individual
   obligations `forall xs. antecedents ==> conclusion`, which the solvers report
   one by one.
-- **Deduction engine** (`-prove`): contextual simplification of formulas and
-  function definitions, and of procedures by symbolic execution, which keeps
+- **Deduction engine** (`-prove`): contextual simplification of formulas, and
+  of procedures by symbolic execution, which keeps
   their structure and forgets nothing (with `-slice`, the head of each loop is
   its trace equation system, attached as an invariant over the program
   variables, e.g. `tot == 2 * idx && idx <= len && 0 <= idx`), with congruence closure and a simplex

@@ -84,6 +84,7 @@ object Views:
       def keep(phi: Expr) = phi.free.nonEmpty && phi.free.subsetOf(relevant)
       val re = Canon.renaming(ctx.bound)
       val memo = (re(expr), Canon.key(ctx, re, keep))
+      Debug.count("view projected")
       ctx.memos.value.views.get(memo) match
         case Some(e_) =>
           Canon.back(re)(e_)
@@ -91,6 +92,7 @@ object Views:
         case None =>
           Debug.info("views", "miss " + Simplify.show(config.output.printer, memo._1) + " with " + memo._2._2.size + " assumptions, " + memo._2._3.size + " conclusions")
           Debug.info("views", "  self " + memo._2._1.map((a, b) => Simplify.show(config.output.printer, a) + " ~ " + Simplify.show(config.output.printer, b)).mkString(", ") + " facts " + memo._2._2.map(Simplify.show(config.output.printer, _)).toList.sorted.mkString(" | "))
+          Debug.count("view computed")
           val e_ = Simplify.simplify(config, state, ctx.restricted(keep).neutral.copy(active = key :: ctx.active), e)
           Debug.step("rewrite", "view " + Simplify.show(config.output.printer, expr), Simplify.show(config.output.printer, e_))
           ctx.memos := ctx.memos.value.copy(views = ctx.memos.value.views + (memo -> re(e_)))

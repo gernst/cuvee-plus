@@ -6,7 +6,6 @@ function g(i: int, x: int): int
 lemma {:rw} g_def(i: int, G: (int) -> int)
   ensures g(i, G(i)) == G(i) + 1
 
-function f(a: array<int, int>, i: int): int
-{
-  g(i, a[i])
-}
+lemma f(a: array<int, int>, i: int, r: int)
+  ensures g(i, a[i]) == r
+{}

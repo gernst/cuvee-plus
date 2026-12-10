@@ -1,6 +1,7 @@
 package cuvee.prove
 
 import cuvee.Config
+import cuvee.Debug
 import cuvee.core._
 
 // a sequent at the current position of the engine (see doc/prove.md)
@@ -249,7 +250,9 @@ object Context:
   def renormalize(classes: Classes, classes_ : Classes, facts: Facts): Facts =
     if classes_.merges == classes.merges
     then facts
-    else facts.mapMentioning(classes_.retired.take(classes_.retired.length - classes.retired.length).toSet, classes_.fact)
+    else
+      Debug.count("facts renormalized")
+      facts.mapMentioning(classes_.retired.take(classes_.retired.length - classes.retired.length).toSet, classes_.fact)
 
   // an equation of a term with variables and a ground term is a rewrite rule without instantiable variables,
   // whose free variables are constants; it terminates, since each step removes occurrences of variables

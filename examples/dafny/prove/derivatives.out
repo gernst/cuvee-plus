@@ -1,42 +1,43 @@
 function f(x: real): real
 
-function d1(x: real, y: real, c: real): real {
-  0.0
-}
+lemma d1(r: real)
+  ensures r == 0.0
+{}
 
-function d2(x: real, y: real, c: real): real {
-  x'
-}
+lemma d2(r: real)
+  ensures x' == r
+{}
 
-function d3(x: real, y: real, c: real): real {
-  x' + y'
-}
+lemma d3(r: real)
+  ensures x' + y' == r
+{}
 
-function d4(x: real, y: real, c: real): real {
-  x'
-}
+lemma d4(r: real)
+  ensures x' == r
+{}
 
-function d5(x: real, y: real, c: real): real {
-  x' * y + x * y'
-}
+lemma d5(x: real, y: real, r: real)
+  ensures x' * y + x * y' == r
+{}
 
-function d6(x: real, y: real, c: real): real {
-  c * x'
-}
+lemma d6(c: real, r: real)
+  ensures c * x' == r
+{}
 
-function d7(x: real, y: real, c: real): bool {
-  x' <= 0.0
-}
+lemma d7()
+  ensures x' <= 0.0
+{}
 
-function d8(x: real, y: real, c: real): bool {
-  x' == c * y'
-}
+lemma d8(c: real)
+  ensures x' == c * y'
+{}
 
-function d9(x: real, y: real, c: real): bool {
-  0.0 <= x' <= y'
-}
+lemma d9()
+  ensures 0.0 <= x'
+  ensures x' <= y'
+{}
 
-function d10(x: real, y: real, c: real): real {
-  (x :: f(x))'
-}
+lemma d10(x: real, r: real)
+  ensures (x :: f(x))' == r
+{}
 

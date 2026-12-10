@@ -4,4 +4,4 @@ function f(x: int): int;
 function g(x: int): int;
 axiom {:rw} (forall x: int :: f(g(x)) == x);
 lemma {:rw} (forall x: int :: !(f(x) < 0));
-function h(a: int): bool { f(g(a)) == a && !(f(a) < 0) }
+lemma (forall a: int :: f(g(a)) == a && !(f(a) < 0));
