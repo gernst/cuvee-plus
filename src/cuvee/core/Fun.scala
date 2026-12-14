@@ -130,6 +130,9 @@ object Fun:
   val and = Fun("and", Nil, formals(bool, bool), bool)
   val or = Fun("or", Nil, formals(bool, bool), bool)
 
+  val next = Fun("next", Nil, formals(bool), bool)
+  val always = Fun("always", Nil, formals(bool), bool)
+
   object int:
     val uminus = Fun("-", Nil, formals(Sort.int), Sort.int)
     val plus = Fun("+", Nil, formals(Sort.int, Sort.int), Sort.int)

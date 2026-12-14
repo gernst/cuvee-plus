@@ -47,6 +47,8 @@ object Eqv extends Sugar.binary(Fun.eqv)
 object And extends Sugar.commutative(Fun.and, True, Assoc.Left)
 object Or extends Sugar.commutative(Fun.or, False, Assoc.Left)
 
+object Next extends Sugar.unary(Fun.next)
+
 object Ints:
   val zero = Lit(BigInt(0), Sort.int)
   val one = Lit(BigInt(1), Sort.int)
