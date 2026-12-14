@@ -5,14 +5,25 @@ Boogie, and C produce one core representation, which transformations (verificati
 conditions, trace equation systems, Horn clauses, simplification) and printers
 or solvers consume.
 
-## Read first
+Instructions, preferences and insights of the user belong in this file or in
+the documents it links, not in memory notes.
 
+## Documentation
+
+Read before writing or changing code (the rules in this file apply always):
+
+- [doc/style.md](doc/style.md): coding style, incl. lowercase comments that
+  explain why, and the rules for code in the core.
 - [doc/architecture.md](doc/architecture.md): pipeline, packages, stages,
   frontends, tests.
 - [doc/datastructures.md](doc/datastructures.md): the core.
+
+Read when the task touches the topic:
+
 - [doc/teq.md](doc/teq.md): trace equation systems (`-teq`, one trace per
   strongly connected component of a loop's variables), combinators, lemma
-  database.
+  database; its section "Working on the database" before any change of the
+  database or of an example of `-teq`.
 - [doc/prove.md](doc/prove.md): the deduction engine (`-prove`, package
   `prove`), simplification, rewriting, and facts that the goal does not
   mention.
@@ -20,32 +31,87 @@ or solvers consume.
   (`-hybrid`).
 - [doc/implement.md](doc/implement.md): implementations of sorts and functions
   (`-implement`, `-include implement:<name>`).
-- [doc/style.md](doc/style.md): coding style, incl. lowercase comments that
-  explain why.
-- [doc/options.md](doc/options.md): the command line options.
-- [doc/benchmarks.md](doc/benchmarks.md): runs in the VerifierCloud, definitions, results, comparison scripts.
-- [TODO.md](TODO.md): open problems and the user's instructions.
+- [doc/options.md](doc/options.md): the command line options; update it with
+  every new or changed option.
+- [doc/benchmarks.md](doc/benchmarks.md): runs in the VerifierCloud, definitions, results, comparison scripts;
+  its section "Rules for runs" before any run over more than a few tasks, and "Releases for SV-COMP".
+
+Look up or update when needed:
+
+- [TODO.md](TODO.md): open problems and plans, the work queue.
 - [bugs.md](bugs.md): wrong results (soundness first), errors, crashes, non-termination.
 - [ideas/](ideas): proposals and experiments, not implemented (index in ideas/README.md).
 
-## Workflow
+## Working with the user
 
+- Answer the user's questions right away, also mid-turn while runs are going,
+  before waiting on tests or runs; no plans or proposals they did not ask for.
+- Implement only when the user explicitly says so: discuss a proposal and
+  wait; "sounds reasonable" is agreement with the idea, not an instruction.
+- Build exactly the requested scope: "minimal" means only that, no extra
+  flags, shared declarations, or module contents; extend the existing code
+  path and list possible extensions as questions.
+- While the user is still changing a design, compile only; docs and the
+  tests (see "Commands": the full suites only for major changes) once the
+  design is settled.
+- Otherwise update the documentation alongside each change (README sections,
+  TODO.md, docs), in the same piece of work and the same commit, unasked.
+  Papers and explanatory notes (`*.tex`) only once the work has converged and
+  the user has confirmed it.
+- Commands of more than about 5 s (tests, builds, runs) go to the background;
+  meanwhile follow other leads, also while waiting for an answer to a
+  question. Keep open items in the work queue of TODO.md.
+- Show test logs in the reply: the `Tests: n, Passed: n, Failed: n` lines and
+  the failures, not only a summary.
+- Show goals and terms as Cuvée prints them (`-print dafny`, or the SMT-LIB
+  output verbatim) with the command line that produced them, never
+  paraphrased; show an example by its command line.
+- Report verification results as correct true, correct false, wrong true and
+  wrong false, per category, not only totals.
 - New algorithms need not close every goal: report which remain and why.
+- Design decisions are written into files (`ideas/`, `doc/`, plans) only when
+  the user says so; otherwise they are discussed in the conversation.
+- Bugs (wrong results, unsoundness, crashes) go into bugs.md, plans and open
+  problems into TODO.md.
+
+## Git
+
+- Work in the checkout /home/ernst/Projects/cuvee-plus, not in a worktree
+  under a scratchpad, unless the user sets up another checkout for a piece
+  of work.
 - Commit only when the user explicitly says so, never on your own; when an
-  item is finished (compiles, all tests pass), report and wait. Messages
+  item is finished (compiles, the examples and tests it affects pass),
+  report and wait. Messages
   follow the usual convention: a short summary line `area: what changed`
   (at most about 72 characters, no period), a blank line, then the details
   in a body wrapped at 72 characters (one paragraph or `-` item per
   change), ending with `version X.Y.Z` when the version changes.
+- Never `git push`, also not when asked to "commit and push": the user
+  pushes.
 - Bump `Config.version` ([src/cuvee/Config.scala](src/cuvee/Config.scala))
   in every commit that changes Scala code: second digit for major features,
   third for minor ones. Commits without Scala changes (examples, docs,
   benchmark definitions) keep the version and omit it from the message.
-- After each commit: `mill -i assembly; cp out/assembly.dest/out.jar cuvee.jar`.
-- Never commit the user's untracked scratch files (e.g. `*.dfy` at the root).
-- Insights and instructions go into this file, not into memory notes.
-- Design decisions are written into files (`ideas/`, `doc/`, plans) only when
-  the user says so; otherwise they are discussed in the conversation.
+  Bump it also, and commit, before a jar is built for use outside the
+  checkout (e.g. a cloud run), so that every jar carries its own version.
+- After each commit, in the background: `mill -i assembly && cp
+  out/assembly.dest/out.jar cuvee.jar` (the copy only after a successful
+  build); no edits of the sources until it has compiled them.
+- Other sessions work in the same checkout and commit concurrently:
+  - move and delete files with plain `mv`/`rm`, stage only right before your
+    own commit, and commit with explicit paths (`git commit -- <paths>`),
+    the files you changed yourself, never `git status` minus the files of
+    others;
+  - `git diff` a file you change only for the version bump (`Config.scala`)
+    right before staging, and stage only your hunks if it has others;
+  - check `git status` for staged entries that are not yours; stash
+    unrelated changes before the version-bump commit;
+  - check a doubtful HEAD with `git worktree add --detach <dir> HEAD` and a
+    compile there.
+- Never commit the user's untracked scratch files (e.g. `*.dfy` at the root),
+  `datatypes.dfy` and the experiments with it, or changes under
+  `examples/datastructures` unless the user asks.
+- Rejected tool calls may have taken effect: check `git status` and revert.
 - Every feature gets tests, preferably example files whose first line is
   their command line (`// ./Cuvee.sh <options> <file>`, `; ./Cuvee.sh ...` in
   SMT-LIB and SV-LIB) with the expected
@@ -53,36 +119,58 @@ or solvers consume.
   it. Tests never write files. Regenerate changed expected outputs by hand
   (`./Cuvee.sh <options> <file> > name.out 2> name.err`, after the assembly)
   deliberately and say so; `./Cuvee.sh -test <file>` checks one.
+- Test catches the bug? Stash only the fix, run `mill -i test.testOnly <suite>`.
 
 ## Commands
 
+- `mill` is not on the PATH of the Bash tool: use
+  `~/.cache/mill/download/1.1.8-native-linux-amd64` for `mill` below, always
+  with `< /dev/null`. Another session's mill holds the lock and the command
+  waits, so long commands go to the background. Launcher crashes
+  (`MillLauncherMain`) are transient; rerun.
 - Test: `mill -i test` (four groups; check every `Tests: n, Passed: n,
-  Failed: 0` line, failures are marked `X`). The algorithms of
+  Failed: 0` line, failures are marked `X`). Run the full suites only when
+  something major changes (the core, a frontend, the pipeline, code that many
+  commands share); otherwise check the individual examples and tests that the
+  change affects (`./Cuvee.sh -test <file>`, `mill -i test.testOnly <suite>`)
+  before a commit. Code that no example or test calls (e.g. `-seqn`) is
+  checked on its own examples. The algorithms of
   `examples/dafny/algorithms` run only with `CUVEE_ALGORITHMS=1 mill -i test`
   (about five minutes), the examples of trace equation systems (`c/teq`,
   `dafny/teq`, and those run with `-teq` or `-slice`) only with
   `CUVEE_TEQ=1`, which a change of the engine or the database requires, the
   roundtrip suites of the printers (every example printed and parsed back)
   only with `CUVEE_PRINTING=1`, which a change of a parser or a printer
-  requires.
+  requires. While working on the engine (`prove`), run only
+  `scripts/prove/quick.sh` and the example at hand between changes;
+  `scripts/prove/slow.sh` and the full suites on request or before a commit.
 - Lean proofs of the stable database modules: `scripts/lean/check.sh`
   (`--regenerate` after changing a module of `MODULES` in
   scripts/lean/generate.py; see lean/README.md); `lean` works in the repository through
-  `lean-toolchain`, `lake` only as `$(elan which lake)`.
-- Run: `mill -i run <options> <file>`. `-print` takes an argument
-  (`-print smt2`), `-quiet` prints no output.
-- z3 by hand only with a timeout: `z3 -T:5 file.smt2`.
+  `lean-toolchain`, `lake` only as `$(elan which lake)`. Hand-added premises
+  go into `lean/premises.txt`, not into `requires`.
+- Run: `mill -i run <options> <file>`, or `java -cp out/assembly.dest/out.jar
+  cuvee.Cuvee <options> <file>` after the assembly, which leaves `cuvee.jar`
+  alone. `-print` takes an argument (`-print smt2`), `-quiet` prints no output.
+- Long runs use a private copy of the jar: a rebuild during a run crashes
+  the JVM, and the checkout's jar may contain uncommitted changes.
+- z3 by hand only with a timeout: `z3 -T:5 file.smt2`. Never z3 or
+  `-monomorph` on polymorphic input, and never z3 on the goals of `-teq`
+  (also not through `-verify`, and not on the lemmas of a TEQ example):
+  inspect them with `-prove` and `-print`; when a goal remains, ask which
+  principle of reasoning is missing, not how to close it.
 - Commands that may read stdin hang otherwise: `java -jar cuvee.jar` only
   with a file, a timeout, and `< /dev/null`; mill in scripts with
   `< /dev/null`.
 - The shell is fish; write multi-line scripts for bash explicitly.
+- Queries of Dafny for `-prove` (examples/patterns): `dafny /compile:0
+  /proverLog:x-@PROC@.smt2 /normalizeNames:0 /emitDebugInformation:1`;
+  without the last option the axioms carry no `:qid`.
 - Benchmarks: `./benchmark xml/<definition>.xml -r <rundefinition> -t <tasks>`,
-  never with several `-t <tasks>` in one call: tasks of different sets with
-  the same name (e.g. the C and Dafny versions in `benchmarks/sv-comp`) get
-  each other's results. Start one call per set instead, in parallel if
-  needed.
+  one call per `-t <tasks>`, by the rules of
+  [doc/benchmarks.md](doc/benchmarks.md) ("Rules for runs").
 
-## Trace equation systems and solvers
+## Trace equation systems
 
 - `-teq` partitions the variables of a loop by
   the strongly connected components of their read relation, one trace per
@@ -91,60 +179,11 @@ or solvers consume.
 - `Trace` exists only with `-teq` (declared in
   [teq.dfy](resources/cuvee/teq.dfy)); never include it implicitly or in
   preludes.
-- The lemma database: `-teq` injects [teq.dfy](resources/cuvee/teq.dfy), the
-  entry point (`TEQ.modules`); `-include teq:<concept>` injects an optional
-  module of [resources/cuvee/teq](resources/cuvee/teq) after it
-  ([doc/teq.md](doc/teq.md)); the benchmark definitions include all of them.
-  Before dropping a rule, check SV-COMP (`scripts/missing.py`,
-  doc/benchmarks.md) and the examples, and keep a rule that only one task
-  needs local to that task. Rules are tried in the order of the file, so it
-  decides which abstraction a fragment gets.
-- Counts, lengths and positions of the database are `int`; the definitions
-  clamp (`counter(i, c, n)` is `stop(i)` for `n <= 0`), and a lemma states
-  `requires 0 <= n` where it needs it. There are no naturals.
-- Tests of trace equation systems are Dafny examples only, not SMT-LIB or
-  Boogie. Those that should not pull in the lemma database of `-teq` duplicate
-  the declarations of `teq.dfy` that they need, with its indexed names (e.g.
-  `type Trace<a₀>`, `function counter(x₀: int, x₁: int, x₂: int): Trace<int>`),
-  and bind the variables of their context with `forall`, not as constants.
-- Variables of methods and of example-local lemmas must be named apart from
-  the variables of the database rules (`Ks`, `Ns`, `Js`, `x`, `n`, ...): a
-  clash captures the name, conditions are decided vacuously or the goal is
-  replaced by a "variables of a rule not instantiated" error.
-- Example-local summary lemmas match the fragment forms that the included
-  modules produce; a file includes only the modules its lemmas are written
-  for. Examples that do not terminate stay in the tree and are listed in
-  `Examples.nonterminating`.
-- A closed `invs` side condition is looked up among the facts modulo
-  classes and renaming (`Rewrite.known`). A side condition may mention the term of the rule's own left-hand side
-  (`l == current(Lv)` for a rule on `current(Lv)`): the rule is suspended while
-  its conditions are evaluated (`Context.active`), so the instance is not
-  rewritten by the rule itself.
-- A fact that is needed where only its term occurs (a bound of
-  `current(incs(...))`) is a forward lemma, `{:fw}`, not a rewrite rule on
-  the atom: `-prove` assumes its instances wherever a term matching its
-  trigger occurs in an assumed fact (`Forward`). Its trigger is tried at every
-  matching term, also without an instance: trigger at a fold of the term, one
-  fact per lemma (`-split` makes conjuncts lemmas of their own), no variables
-  bound by conditions alone (doc/teq.md, "What a forward lemma costs"). A
-  fact needed only at an atom of the goal (a read compared with a value) is a
-  rewrite rule on that atom instead, its other variables bound by its side
-  conditions, stated in the orientation of the atom in the goals. The
-  instances of forward lemmas are not memoized: a memo keyed by the
-  canonical facts costs more than it saves (doc/prove.md).
-- The aggregates of `teq:aggregation` are over multisets only (`sum(elems(xs))`,
-  `parity`, `max(x, m)`, `min(x, m)`, counts as the multiplicity
-  `elems(xs)[e]`); there are no aggregates over lists. New lemmas state them
-  so (doc/teq.md, "Multisets").
-- Long runs use a private copy of `cuvee.jar`: a rebuild during a run crashes
-  the JVM, and the checkout's jar may contain uncommitted changes.
-- Runs on `-teq` examples take a timeout and one core
-  (`timeout 300 nice -n 19 taskset -c 0 java -cp cuvee.jar cuvee.Cuvee ...`),
-  and check the exit status: a killed run prints no goals and looks like a
-  full proof.
-- The don't have to prove `-teq` goals on their own: no trace special cases
-  in the solver interface, no implicit monomorphization, no implicit TEQ
-  concepts passed to the solver.
+- The solvers don't have to prove `-teq` goals on their own: no trace special
+  cases in the solver interface, no implicit monomorphization, no implicit
+  TEQ concepts passed to the solver.
+- The lemma database, its tests and examples, forward lemmas, and the runs on
+  `-teq` examples follow [doc/teq.md](doc/teq.md), "Working on the database".
 
 ## Caveats
 
@@ -169,8 +208,11 @@ or solvers consume.
 - **`-prove` simplifies procedures** (`Slice`, doc/prove.md "Programs"): the
   context speaks about choices only and forgets nothing, program variables are
   bound to terms over them, expressions are written back over the variables in
-  scope; with `-slice`, the head of a loop is its trace equation system
-  (`TEQ.head`), attached as an invariant.
+  scope; the structure of the program stays (an if-then-else stays, only
+  unreachable code collapses), one helper per kind of statement, the context
+  built once at the top; with `-slice`, the head of a loop is its trace
+  equation system (`TEQ.head`), simplified first and then attached as an
+  invariant.
 - **The cost of `-prove`** ([ideas/simplify.md](ideas/simplify.md)): the
   simplifier is meant to be cheap and may repeat its rounds; expensive work
   (forward lemmas, side conditions proved by simplification, `Context.fix`,
@@ -196,12 +238,8 @@ or solvers consume.
 - **Helpers used as decisions** (e.g. `eq_(...) == True`) get
   `ctx.neutral`.
 - **Expected values in unit tests** must be in the simplifier's normal form.
-- **Polymorphic assertions** need `lemma name<a>(...)`. Never run z3 or
-  `-monomorph` on polymorphic input; such tests only generate goals
-  (`-quiet`).
-- **Testing database lemmas:** on core terms with
-  `Rules.from(State.empty, TEQ.lemmas)` (teq.dfy) and `prove.Rewrite`, with
-  the modules they need parsed after it (`test/dafny/TEQ.scala`).
+- **Polymorphic assertions** need `lemma name<a>(...)`; tests of polymorphic
+  input only generate goals (`-quiet`), never with a solver.
 - **Preludes** are injected into the stream; transforms see them, tests that
   call a `Source` directly drop `Examples.prelude(...)`.
 - **Stages buffer declarations**, except goals and lemmas that are not free,
@@ -221,26 +259,11 @@ or solvers consume.
   against its contract; with an entry point, the goals of the other
   procedures and of callers of procedures without contract are `:abstract`
   (a refutation is `unknown`, not `incorrect`).
-- **Pretty printing:** wrap parenthesized documents in `Align(...)`.
-- **Imports:** import `cuvee.Error` and `cuvee.Debug` instead of using
-  qualified names.
-- **Names** never appear both abbreviated and in long form: the core has
-  `Ex`, so there is no `Exists` (the alternatives among the conclusions of a
-  sequent in `simplify.Prop` are `Concl`).
-- **No local shorthand helpers** like `def e(expr: Expr) = expand(state, expr)`;
-  write the call inline, e.g. `args.map(expand(state, _))`.
-- **Queries of Dafny** for `-prove` (examples/patterns): `dafny /compile:0
-  /proverLog:x-@PROC@.smt2 /normalizeNames:0 /emitDebugInformation:1`;
-  without the last option the axioms carry no `:qid`.
 - **Dafny output need not be valid Dafny,** e.g. tuple selectors print as
   `tuple2_1(p)`, not `p.1`; do not fix such cases unless asked.
-- **Test catches the bug?** Stash only the fix, run
-  `mill -i test.testOnly <suite>`.
-- **Mill launcher crashes** (`MillLauncherMain`) are transient; rerun.
-- **Unrelated changes in the tree:** stash them before the version-bump
-  commit.
-- **Rejected tool calls may have taken effect:** check `git status` and
-  revert.
+- **The Dafny dialect** declares variables (`var x: int;`) only at the
+  beginning of a block; a later declaration does not parse, by design, not
+  a bug.
 - **SV-LIB:** `annotate-tag` and `verify-call` are the core commands
   `AnnotateTag` and `VerifyCall`; the parser resolves the terms of an
   annotation in the scope of the tagged statement, the transforms attach the

@@ -286,6 +286,69 @@ Tests: `examples/dafny/teq/fallback*.dfy`, `examples/c/teq/fallback*.c`,
   Variables left unbound occur only in cases of the pattern that cover no case of the expression and become
   `unspecified`; others are an error of the rule.
 
+## Working on the database
+
+The rules for changes of the lemma database and of the examples of `-teq`.
+
+**Principles.**
+- Reconcile a new concept or lemma with the existing ones: generalize or unify instead of adding a parallel variant,
+  prefer a fix of a gap of the engine or a general lemma to a workaround for a single task; grep the database for the
+  same function or fold and for lemmas of the same shape first. A lemma that only one task needs stays local to that
+  task, with the reason.
+- No lemma that is applied to programs unfolds a trace combinator (`counter`, `consts`, `trace`, the definitions by
+  match): results and preconditions are stated over the program's own counters and lengths, in integers
+  (`integer(n)`), not by the structure of `succ`/`zero`; the definitions of teq.dfy get no `{:rw}`. Unfolding is for
+  the soundness proofs in Lean only.
+- Counts, lengths and positions of the database are `int`; the definitions clamp (`counter(i, c, n)` is `stop(i)` for
+  `n <= 0`), and a lemma states `requires 0 <= n` where it needs it. There are no naturals.
+- Cases of updates merge only if their results are equal (`Simplify.eps`), never cases with different results, e.g.
+  chains of stores at the same indices into one store of conditional values: the lemmas match the cases, and the
+  merge dissolves them.
+- The guards of a choice or an update are complete in context, since the iteration constraint of the loop
+  guarantees it, also where the context at hand does not contain it: no case "no guard holds" when lifting or
+  splitting choices. A pattern may always match a counter among the dependencies, since `-teq` gives every loop one
+  (a fold over `⌊counter(i, c, n)⌋`, not a list of keys).
+- The aggregates of `teq:aggregation` are over multisets only (`sum(elems(xs))`, `parity`, `max(x, m)`, `min(x, m)`,
+  counts as the multiplicity `elems(xs)[e]`); there are no aggregates over lists. New lemmas state them so
+  ("Multisets" above).
+
+**Rules and their order.**
+- `-teq` injects [teq.dfy](../resources/cuvee/teq.dfy), the entry point (`TEQ.modules`); `-include teq:<concept>`
+  injects an optional module of [resources/cuvee/teq](../resources/cuvee/teq) after it; the benchmark definitions
+  include all of them, and every new module is listed explicitly in `Cuvee.svcomp` (doc/benchmarks.md).
+- Before dropping a rule, check SV-COMP (`scripts/missing.py`, doc/benchmarks.md) and the examples. Rules are tried
+  in the order of the file, so it decides which abstraction a fragment gets.
+- A closed `invs` side condition is looked up among the facts modulo classes and renaming (`Rewrite.known`). A side
+  condition may mention the term of the rule's own left-hand side (`l == current(Lv)` for a rule on `current(Lv)`):
+  the rule is suspended while its conditions are evaluated (`Context.active`), so the instance is not rewritten by
+  the rule itself.
+- A fact that is needed where only its term occurs (a bound of `current(incs(...))`) is a forward lemma, `{:fw}`, not
+  a rewrite rule on the atom: `-prove` assumes its instances wherever a term matching its trigger occurs in an
+  assumed fact (`Forward`). Its trigger is tried at every matching term, also without an instance: trigger at a fold
+  of the term, one fact per lemma (`-split` makes conjuncts lemmas of their own), no variables bound by conditions
+  alone ("What a forward lemma costs" above). Measure a new forward lemma on a task with many such terms (e.g.
+  zero_sum4) against the same jar without it, in the same batch. A fact needed only at an atom of the goal (a read
+  compared with a value) is a rewrite rule on that atom instead, its other variables bound by its side conditions,
+  stated in the orientation of the atom in the goals. The instances of forward lemmas are not memoized: a memo keyed
+  by the canonical facts costs more than it saves (doc/prove.md).
+
+**Examples and tests.**
+- Tests of trace equation systems are Dafny examples only, not SMT-LIB or Boogie. Those that should not pull in the
+  lemma database of `-teq` duplicate the declarations of `teq.dfy` that they need, with its indexed names (e.g.
+  `type Trace<a₀>`, `function counter(x₀: int, x₁: int, x₂: int): Trace<int>`), and bind the variables of their
+  context with `forall`, not as constants.
+- Variables of methods and of example-local lemmas are named apart from the variables of the database rules (`Ks`,
+  `Ns`, `Js`, `x`, `n`, ...): a clash captures the name, conditions are decided vacuously or the goal is replaced by a
+  "variables of a rule not instantiated" error.
+- Example-local summary lemmas match the fragment forms that the included modules produce; a file includes only the
+  modules its lemmas are written for. Examples that do not terminate stay in the tree and are listed in
+  `Examples.nonterminating`.
+- Database lemmas are tested on core terms with `Rules.from(State.empty, TEQ.lemmas)` (teq.dfy) and `prove.Rewrite`,
+  with the modules they need parsed after it (`test/dafny/TEQ.scala`).
+- Runs on `-teq` examples take a timeout and one core (`timeout 300 nice -n 19 taskset -c 0 java -cp <jar>
+  cuvee.Cuvee ...`), on a private copy of the jar, and check the exit status: a killed run prints no goals and looks
+  like a full proof.
+
 ## Tests
 
 - `examples/c/teq`, `examples/dafny/teq`: command lines and the goals that remain (none if proved);

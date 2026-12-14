@@ -11,7 +11,7 @@ Cuvée and other verifiers run on the SV-COMP tasks and on the local benchmarks 
 - `./benchmark` calls `vcloud-benchmark.py` of the BenchExec fork in `~/Tools/benchexec`
   (`--no-container --vcloudMaster localhost`); the tool module `benchexec.tools.cuvee` runs `Cuvee.sh` with
   `cuvee.jar` and `z3` of the checkout, which are uploaded at the start: build and copy the jar before
-  (`mill -i assembly; cp out/assembly.dest/out.jar cuvee.jar`), and do not rebuild it before the upload is done.
+  (`mill -i assembly && cp out/assembly.dest/out.jar cuvee.jar`), and do not rebuild it before the upload is done.
   The result header names the version of the jar (`-version`).
 - To measure a jar other than the checkout's, e.g. one with a module of the database under test, while the checkout's
   `cuvee.jar` holds uncommitted changes of others: `--tool-directory <dir>` with `Cuvee.sh`, `cuvee.jar` and `z3` in
@@ -29,6 +29,46 @@ Cuvée and other verifiers run on the SV-COMP tasks and on the local benchmarks 
   not comparable in time.
 - Check the first log files of a run for a missing jar (`Unable to access jarfile`) and crashes
   (`Exception in thread`, `OutOfMemoryError`).
+
+## Rules for runs
+
+These are the user's rules for runs of Cuvée over many tasks or examples, locally and in the cloud.
+
+**When.**
+- Runs start only when the user asks. Up to 5 examples or tasks may run without asking, as may small subsets of
+  Arrays and Loops in the cloud. For anything larger, propose the run with its size and expected duration, and wait.
+- Priority (`--vcloudPriority`) only when the user asks for it for that run.
+
+**Where.**
+- Measurements and comparisons go to the VerifierCloud, not to the local machine.
+- Locally only short runs: at most about 15 s per task when diagnosing one task, and what needs the local process,
+  e.g. stack samples with `jstack`.
+- Local batches (e.g. comparing versions on a few examples): `nice -n 19 timeout 10 java -cp <jar> cuvee.Cuvee ...
+  < /dev/null`, at most 2 in parallel (`xargs -P 2`), killed runs counted apart from finished ones; on a private copy
+  of the jar, since other sessions rebuild the checkout's during a run, which crashes the JVM.
+- Cloud runs during development: `-T 120s`, 1 or 2 cores, 7 GB, on the Ryzen (see "Running"); compare only runs on
+  the same CPU.
+
+**Starting.**
+- One `./benchmark` call per task set, each with its own name (`-n <name>`), started about 3 s apart: calls that
+  start in the same second collide on the output directory and the Ivy cache.
+- Check the command line argument by argument before running it, and leave no experimental or leftover calls in the
+  same command: a call with wrong arguments can wait forever and block the real submissions.
+- A run is running only once the output of its call says that it was submitted for every set; "try n failed" (e.g.
+  `AUTHENTICATION_FAILURE`) means it was not. If a submission hangs, kill only its `./benchmark` process, never the
+  shell that runs the other submissions.
+- A tool directory (`--tool-directory`) takes `Cuvee.sh` from the checkout, never from another tool directory, whose
+  wrapper may carry an experiment (e.g. an `-include` of a module that no longer exists); check the first log files
+  for such errors at once.
+- The jar that is uploaded must be the one to measure: the checkout's `cuvee.jar` may hold uncommitted changes of
+  other sessions; build from HEAD in a clean worktree when in doubt.
+
+**Watching and reporting.**
+- Right after submitting, start a watcher in the background that waits until the result table of each set has its
+  `Statistics:` line (polling every 60 s), and compare and report as soon as it ends, without waiting for the user.
+  A failed submission writes empty tables with statistics too, so the watcher must only run on submitted runs.
+- Report the counts of true, false, unknown, timeout and error against the previous run (correct results split into
+  true and false, per category), not the score; `scripts/compare.py` (see "Results").
 
 ## Definitions
 
@@ -53,6 +93,29 @@ Run definitions and tasks of `cuvee.xml`:
 | `MonoCera_unreach-call` | `C.unreach-call.MonoCera-Forall`, `-Max`, `-Min`, `-Sum` |
 | `SV-LIB_correct-tags` | `SV-LIB.correct-tags.CoreVerification`, `SV-LIB.correct-tags.CTranslated` |
 | `RAPID_unreach-call` | `Boogie.unreach-call.RAPID` (the 33 RAPID benchmarks in Boogie, [benchmarks/rapid](../benchmarks/rapid), with `-entry main`; also in `cuvee-fallback.xml` and `cuvee-chc.xml`) |
+
+Every new module of the lemma database is part of `-svcomp`: it is listed explicitly in `Cuvee.svcomp`
+(src/cuvee/Cuvee.scala) as `"-include", "teq:<module>"`, after the modules whose functions it uses, in the commit that
+adds it (with doc/options.md and the module table of doc/teq.md), never through a mechanism that includes all modules
+implicitly; a module that runs in the cloud only through a tool wrapper is not measured as part of Cuvée.
+
+## Releases for SV-COMP
+
+The fm-tools entry of Cuvée (`data/cuvee.yml` in `~/Projects/fm-tools`, branch `add-cuvee` of gitlab.com/gernst/fm-tools)
+passes `-svcomp -fallback -z3 -timeout 900000` (since 0.50.18, Zenodo record 10.5281/zenodo.23607469, `scripts/zenodo.json`),
+so a new version of Cuvée can change its options for SV-COMP without a change in fm-tools. At the next upload:
+
+1. `scripts/zenodo.py package`, then `scripts/zenodo.py upload`, a new version of the last record; Zenodo dropped
+   `version` from the first metadata update of a new version, so check it in the draft;
+2. the user publishes the record;
+3. the new DOI goes into fm-tools, with a short commit message; the merge request is the user's. Pushing to GitLab
+   needs the SSH agent, outside the sandbox, and happens only when the user says so.
+
+Commits to the repositories of sosy-lab and to the user's forks of them (fm-tools, the BenchExec fork in
+`~/Tools/benchexec-cuvee`, sv-benchmarks, svcomp-bench-defs) do not say `Co-Authored-By`: their last line is
+`Agentic Coding (Claude Opus 5.5)` instead, for our own commits only; the commits of other contributors stay as they
+are. For the commit of 0.50.18 the user asked to omit the line entirely; ask at the next fm-tools commit which of the
+two applies.
 
 ## The portfolio
 

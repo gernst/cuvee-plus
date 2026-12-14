@@ -7,7 +7,8 @@
   `xs.collect:` followed by `case` lines; companion objects and classes end
   without braces as well
 - imports name one member per line or use a wildcard, no braces
-  (`import cuvee.verify.Horn`, `import easyprint.Doc._`), renames with `as`
+  (`import cuvee.verify.Horn`, `import easyprint.Doc._`), renames with `as`;
+  import `cuvee.Error` and `cuvee.Debug` instead of using qualified names
 - always add newline after `def f(...) =`
 - add blank line between cases unless very compact
 - introduce updated variables `x_` before constructing new objects
@@ -16,9 +17,19 @@
 - `for ... yield` with the generators on their own lines when there are
   several, `for x <- xs yield e` on one line otherwise
 - align the arrows of compact `match` expressions whose cases fit on one line
+- no local helpers that only abbreviate a call, like
+  `def e(expr: Expr) = expand(state, expr)`: write the call inline, e.g.
+  `args.map(expand(state, _))`; helpers that do real work are fine
+- no case guards on a computed result that the body computes again
+  (`case _ if f(x).nonEmpty => ... f(x) ...`): match on the result of
+  `f(x)` once, or bind it to a value
+- in the printers, wrap parenthesized documents in `Align(...)`
 
 ## Naming
 
+- names never appear both abbreviated and in long form: the core has `Ex`, so
+  there is no `Exists` (the alternatives among the conclusions of a sequent in
+  `simplify.Prop` are `Concl`)
 - an updated or derived value of `x` is `x_`, further ones `x__`; the inputs
   of a function keep their names, the results get the suffix
 - the values of variables at other points of a program are named after them:
@@ -61,6 +72,10 @@
 
 ## Core representation
 
+- the core is shared by all frontends and transforms and stays minimal: no
+  fields or modes of core structures (e.g. `Subst`) for one particular use;
+  solve such problems where they arise, and ask before changing `core` for a
+  local need
 - all data structures are immutable case classes, sealed traits for the
   syntactic categories, so that pattern matches are checked for exhaustiveness
 - the classes do not check their consistency when they are constructed or
@@ -107,9 +122,8 @@
 
 ## Commits
 
-- commit once a step compiles and all tests pass, with a message of the form
-  `area: what changed; ...` and the version number in `Config.version`, whose
-  second digit counts major features and whose third digit counts minor ones
+- see [CLAUDE.md](../CLAUDE.md), "Git": commits only when the user says so,
+  the form of the messages, and the version in `Config.version`
 
 ## Context
 
