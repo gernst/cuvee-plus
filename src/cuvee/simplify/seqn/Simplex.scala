@@ -21,12 +21,17 @@ enum Variable[A]:
 // pivots by Bland's rule until all basic variables are within their bounds or one cannot be fixed; strict bounds by δ;
 // integers are the client's (see Poly);
 // persistent: a state is a value, a constraint added to it pivots from its solved tableau, so that the states of the
-// layers of a sequent share their work; `order` numbers the variables in the order they appeared, which Bland's rule
-// follows; `rows` are the basic variables over the non-basic ones; non-basic variables satisfy their bounds throughout
+// frames of a sequent share their work; `order` numbers the variables in the order they appeared, which Bland's rule
+// follows; `rows` are the basic variables over the non-basic ones; non-basic variables satisfy their bounds throughout;
+// `lower` and `upper` are the bounds in force, the tightest of `lowers` and `uppers`, which are the bounds that the
+// constraints gave each variable, one per constraint, so that a constraint can be removed and the others still bound
+// its linear part (see remove)
 case class Simplex[A](
     order: Map[Variable[A], Int],
     lower: Map[Variable[A], Delta],
     upper: Map[Variable[A], Delta],
+    lowers: Map[Variable[A], List[Delta]],
+    uppers: Map[Variable[A], List[Delta]],
     value: Map[Variable[A], Delta],
     rows: Map[Variable[A], Map[Variable[A], Rational]],
     sat: Boolean
@@ -38,28 +43,63 @@ case class Simplex[A](
   def implied(con: Constraint[A]): Boolean =
     !sat || add(con.negate).inconsistent
 
+  // whether the other constraints imply `con`, one of the constraints (see Theories.redundant): `con` removed, the
+  // others decide it by implication; a constraint whose bound is not among those recorded, e.g. one that was added
+  // while the constraints were inconsistent, is not redundant, since nothing could be removed for it
+  def redundant(con: Constraint[A]): Boolean =
+    con.holds match
+      case Some(true) => true
+      case Some(_)    => false
+      case None =>
+        remove(con) match
+          case Some(others) => sat && others.implied(con)
+          case None         => false
+
+  // the constraints without `con`: one bound that it gave its linear part removed, the tightest of the others in force;
+  // the tableau and the assignment stay as they are, since the bounds in force get no tighter and the assignment
+  // satisfied them; none if `con` gave no such bound
+  def remove(con: Constraint[A]): Option[Simplex[A]] =
+    val (lin, negated, bound) = Simplex.bound(con)
+    val s = Variable.Slack(lin)
+    val recorded = if negated then uppers.getOrElse(s, Nil) else lowers.getOrElse(s, Nil)
+    val index = recorded.indexOf(bound)
+    if index < 0
+    then None
+    else
+      val rest = recorded.patch(index, Nil, 1)
+      if negated
+      then
+        val tightest = rest.reduceOption((a, b) => if a <= b then a else b)
+        val upper_ = tightest.map(b => upper + (s -> b)).getOrElse(upper - s)
+        val uppers_ = if rest.isEmpty then uppers - s else uppers + (s -> rest)
+        Some(copy(upper = upper_, uppers = uppers_))
+      else
+        val tightest = rest.reduceOption((a, b) => if a <= b then b else a)
+        val lower_ = tightest.map(b => lower + (s -> b)).getOrElse(lower - s)
+        val lowers_ = if rest.isEmpty then lowers - s else lowers + (s -> rest)
+        Some(copy(lower = lower_, lowers = lowers_))
+
   def add(cons: List[Constraint[A]]): Simplex[A] =
     cons.foldLeft(this)(_.add(_))
 
-  // 0 <= c + lin bounds lin from below by -c, and lin <= c if the linear part was negated; strict bounds by δ; a
-  // constraint without atoms holds or contradicts on its own
+  // a constraint without atoms holds or contradicts on its own, others bound their linear part (see Simplex.bound);
+  // the bound is recorded, also if it is not the tightest, so that it can be removed again (see remove)
   def add(con: Constraint[A]): Simplex[A] =
     con.holds match
       case _ if !sat   => this
       case Some(true)  => this
       case Some(false) => copy(sat = false)
       case None =>
-        val (lin, negated) = Simplex.linear(con.form)
-        val delta = if con.strict then Rational(1) else Rational(0)
+        val (lin, negated, bound) = Simplex.bound(con)
         val s = Variable.Slack(lin)
         val simplex = slack(lin)
         if !negated
         then
-          val bound = Delta(-con.form.const, delta)
-          if simplex.lower.get(s).exists(bound <= _) then simplex else simplex.bounded(s, Some(bound), None)
+          val recorded = simplex.copy(lowers = lowers + (s -> (bound :: lowers.getOrElse(s, Nil))))
+          if simplex.lower.get(s).exists(bound <= _) then recorded else recorded.bounded(s, Some(bound), None)
         else
-          val bound = Delta(con.form.const, -delta)
-          if simplex.upper.get(s).exists(_ <= bound) then simplex else simplex.bounded(s, None, Some(bound))
+          val recorded = simplex.copy(uppers = uppers + (s -> (bound :: uppers.getOrElse(s, Nil))))
+          if simplex.upper.get(s).exists(_ <= bound) then recorded else recorded.bounded(s, None, Some(bound))
 
   // the bounds that the constraints give a linear part directly, if it is one (see linear)
   def bounds(lin: Map[A, Rational]): (Option[Delta], Option[Delta]) =
@@ -198,7 +238,16 @@ case class Simplex[A](
 
 object Simplex:
   def empty[A](using Ordering[A]): Simplex[A] =
-    Simplex[A](Map(), Map(), Map(), Map(), Map(), true)
+    Simplex[A](Map(), Map(), Map(), Map(), Map(), Map(), Map(), true)
+
+  // the bound that a constraint gives its linear part (see linear): 0 <= c + lin bounds lin from below by -c, and
+  // lin <= c if the linear part was negated; strict bounds by δ
+  def bound[A](con: Constraint[A])(using atoms: Ordering[A]): (Map[A, Rational], Boolean, Delta) =
+    val (lin, negated) = linear(con.form)
+    val delta = if con.strict then Rational(1) else Rational(0)
+    if negated
+    then (lin, true, Delta(con.form.const, -delta))
+    else (lin, false, Delta(-con.form.const, delta))
 
   // the linear part of a form, scaled such that the coefficient of its least atom is positive, and whether it was
   // negated for that

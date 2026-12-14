@@ -1,11 +1,15 @@
 # A new simplifier: sequents whose theory states persist, so that costly steps are not repeated
 
-Status (Dec 9, 2026): two generations on the branch `simplify`.
+Status (Dec 14, 2026): two generations on the branch `simplify`.
 
 - **First generation** (package `simplify`, `-simplify`, tag `simplify-closure`): formulas in clause normal form,
   rebuilt contexts in every round, peephole rules as rewrite rules modulo the classes, a cheap and an expensive
   phase, case splits, instances of quantified facts closed in the context. Results in `notes/` (not tracked) and below.
-- **Second generation** (package `simplify.seqn`, `-seqn`): the design of this document, under construction.
+- **Second generation** (package `simplify.seqn`, `-seqn`): the design of this document. Implemented: frames with one
+  theory state each (`Frame`, `Theories`), units printed back from the theories, nodes simplified in rounds, rules and
+  instances (`Rule`, `Instances`), axioms as written (see "Plan: axioms as written"). Not implemented: the two layers,
+  rounds by deltas with subscriptions, the check at the output (tried and removed, see "Self-justification"). The
+  chain and the halves are gone (see "Earlier designs").
 
 The goal of both: **human-readable residual proof goals**, the canonical and sound summary of what is left. The second
 generation adds: a structure that keeps what it has derived, so that more costly steps (instances, rewriting into the
@@ -53,67 +57,221 @@ enum Fact:
 - **Nodes are clauses with structure**: a fact `Node(Seqn(ys, gs))` is used like a quantified clause: its instances
   (below), and as a whole by lookup.
 
-## One context per sequent, as a chain
+## The algorithm: units into the theories, nodes as frames
 
-The facts of a sequent are simplified one after the other in one context, each in the context of the facts before it,
-simplified already, to which it is then added:
+A fact must see all its neighbouring facts, but not itself. Instead of contexts per fact, a sequent is taken apart:
+its units go into the theories as a whole and are printed back from them, and its nodes, sequents themselves, are
+simplified recursively. Simplification uses everything that is known; the output is checked once, by deriving the
+input from it. A sequent `Seqn(xs, F)` is worked on in a **frame**, which persists across rounds:
+
+1. **Units into the theories**: every literal among the facts is a theory fact: equations into the classes,
+   comparisons into the simplex (over the roots of the classes, arithmetic in canonical form), atoms as equations
+   with `true` or `false`, disequations between roots. A unit is normalized once on the way, by the rewrite rules (see
+   "Rules"). Equations that the simplex implies (`x <= y`, `y <= x`) go back into the classes, until nothing changes.
+2. **Instances**: the forward rules are matched at the known terms, modulo the classes, semi-naive (new terms against
+   all rules, new rules against all terms); each instance simplified once, its units into the theories, the other conjuncts
+   pending.
+3. **Nodes as frames**: each node `forall ys. not (g₁ && ... && gₘ)` is simplified in a frame of its own on top of
+   its parent's (see "Nested frames"). Inconsistent: the node is gone; units without its bound variables: they go
+   into the parent's theories.
+4. **Rounds** (`Simplifier.rounds`): every node is simplified again in each round, until no node changes, at most
+   16 rounds. A pending instance is retried when the theories decide one of its literals, a lookup after new units or
+   merges (`Instances.retry`). Planned and not implemented: rounds by deltas, nodes and pending instances subscribed
+   to the atoms, monomials, and classes they depend on (watches were implemented and removed for now, to keep the
+   design simple; the measurements in "State of the second generation" are of the chain). The expensive phase (side conditions at depth, case splits) as before.
+5. **Output, once**: the classes as generators (`member == root` for the members from the units, without those that
+   follow by congruence), terms extracted over the classes; one comparison per linear part from the input
+   with its tightest bound, without the redundant ones, each checked by removing its own bound and adding its
+   negation (removing a bound leaves the tableau and the assignment as they are); the disequations not implied by the
+   others, each checked by removing it; the nodes printed recursively; then `unconstrained`. The units are printed
+   in order, and a unit found redundant is removed from the theories in which the later ones are printed, so that of
+   two units that imply each other one is kept (`Simplifier.print`, `Theories.drop`, `Simplex.remove`, which keeps
+   every bound of a constraint, not only the tightest). Implemented as one theory state per frame (`Theories`), not
+   the two layers; generators are printed per unit, not per class.
+6. **No check** (tried and removed, see "Self-justification"): the output is not derived back from the input.
+
+**Extraction and printing**: extraction writes each term as the root of its class, the least member by rank, size,
+and `Order` (`Classes.orient`); printing chooses which facts to write, small. Variable elimination (`Seqn.define`)
+runs on the printed sequent, which is simplified again if it changed.
+
+What each fact sees: a unit is never simplified on its own, it is regenerated from the theories, which hold all units;
+a comparison or disequation sees all others by removing itself; a node sees its parent's theories and all other
+nodes, but not its own rules, lookup, and forward rules (`Theories.without`). Nothing is combined, the theories are
+built once per frame and extended: one addition per unit, one check per comparison and disequation at the output,
+one simplification per node and round, the matching of new terms and rules.
+
+### Self-justification, and the check at the output
+
+**Self-justification costs completeness, not soundness.** In refutation form a sequent is `not (f₁ && ... && fₙ)`;
+simplifying a fact in a context that includes the fact itself, or consequences derived from it, yields one that it
+implies, a weaker conjunction, so the residual is stronger and still implies the original. What is lost is
+information: from `P(b)` and the axiom `P(y) ==> y == c`, the merge `b == c` rewrites `P(b)` to `P(c)` and `b == c`
+is lost; with `P(y) <==> Q(y)`, `P(a)` gives `Q(a)`, which gives `P(a)` back, and `P(a)` is dropped; a node
+`forall x. x == a ==> P(x)` is dropped by its own instance `P(a)`.
+
+**Recompute, do not track** (the plan; the check was removed). Whether a consequence may rewrite a fact depends on
+whether the fact was among its premises: `a[k] == 0` from `forall i. 0 <= i < n ==> a[i] == 0` and `0 <= k < n` may
+turn `a[k] + x > 5` into `x > 5`, `b == c` may not turn `P(b)` into `P(c)`. Tracking that is provenance per fact
+(ACL2's parent trees), in the classes and the simplex (Farkas explanations). The plan was to simplify with
+everything known and to check afterwards that the output derives every unit and node of the input, adding back what
+it does not. Implemented, the check compared fact by fact and rejected every elimination of a variable (a fact on
+`n$7` added back 665 times in `half`); it was removed, and fine-grained dependencies are not tracked either.
+
+**What is done instead**: everything learned is a fact. A node without variables is not an instance source; the
+rounds simplify it (`a ==> b` becomes the unit `b` once `a` holds), so what it gives is a unit of the frame, printed
+from the theories, and not knowledge that would drop the node by its own consequence. The instances of quantified
+nodes concern concrete terms and cannot justify their source except in degenerate cases. What remains of
+self-justification weakens the output, which costs completeness, not soundness.
+
+The theories print what they hold, so their internal consequences need no check: `x <= y` and `y <= x` become
+`x == y`, the comparisons trivial over the roots.
+
+### Layers (not implemented)
+
+A frame was to hold two layers of theories, persistent values with `facts ⊆ full`; it holds one (`Theories`):
 
 ```
-ctx₀ = base with the variables of the sequent and the terms of its facts known
-fᵢ'  = fᵢ simplified in ctxᵢ₋₁,   ctxᵢ = ctxᵢ₋₁ + fᵢ'
+facts = the parent's full + the units       (generators printed)
+full  = facts + the units of instances      (extraction, simplification, closing)
 ```
 
-- **A fact never sees itself**, nor an instance derived from it, which arises only after it in the chain, so no
-  provenance is needed; of two facts that imply each other the later one goes.
-- **One context per sequent and round**, n additions of facts, each instance made and decided once along the chain;
-  the last context is that of the whole sequent, so an inconsistency is found by the last fact.
-- **Directions alternate**: a fact sees only those before it, so the rounds alternate the order, and over two rounds
-  each fact meets all others; the rounds end when a cheap round in each direction and the expensive round change
-  nothing. Lost: a fact implied only by facts before and after it together.
-- **Contexts are persistent values**: the context of a fact shares its structure with that of the facts before it.
-- **Replaced by measurement** (ACSL sample, Dec 9, 2026): the first version simplified the facts by halves (as the
-  first generation, each fact in the context of all others, about 2n contexts per sequent) and reused contexts across
-  rounds by identity. Reuse saved 5–15 % of the literals and changed no result; each of the 2n contexts decided the
-  instances it inherited anew, which dominated the time. The chain is faster on every task (e.g. `standard_init6`
-  53/53 in 11.7 s against a timeout at 20 s) and closes as many goals, one fewer on `half`.
-- **Interim, not the design**: a fact must see all its neighbours, which the chain does not (the lost case above is
-  the one fewer on `half`). Next: each fact in the context of the simplified prefix and the unsimplified suffix (the
-  latter built in reverse), combined temporarily by replaying the theory state of one side into the other, with the
-  instances generated once per round over the whole sequent, outside the contexts.
+- **An addition goes into its layer and those above**; no rebuild: the theories are monotone and their result does
+  not depend on the order of additions (roots by `Order`).
+- **`facts` decides what is printed** (which members came from units), **`full` how** (extraction) and everything
+  else: simplification of nodes, deciding pending instances, closing frames.
+- **Rounds do not separate them**: the frame persists, rounds only count generations, which bound instantiation.
+
+### Rules
+
+The rules come from the definitions of the problem (`Rules(state)`, rules without source), from the axioms, and from
+the nodes of the sequents. **The direction of a rule comes from the rule, not from the order of the classes**, and a
+quantified equation is used either as a rule or through its ground instances, never both (see "Plan: axioms as
+written" for the cases that led there):
+
+- **Axioms** (the quantified facts directly under the top-level conjunctions of an assertion without negation) are
+  taken as written, never simplified, and printed as written. An equation whose left side is an application that binds
+  all variables, not arithmetic, and differs from the right side is a **rewrite rule** from left to right, the other
+  literals of the axiom its conditions; it gives no instances. An atom is a rule to `true` or `false` and gives
+  instances as well. Every other axiom is a **forward rule** (`∀x. x = f(g(x))` is a quantified fact, not a rule).
+- **Nodes of the sequents**: an atom other than a comparison whose arguments bind all variables is a rule to `true`
+  or `false`; equations give no rule, they state relations (`∀i. a[i] = b[i]`, usable from `a[t]` and from `b[t]`),
+  and are forward rules, whose instances go into the classes. `forall i. 0 <= i < n ==> P(a[i])` is `P(a[i]) → true`
+  if `0 <= i < n`.
+- **Applied on demand**, wherever a term is simplified, modulo the classes, the conditions checked one level deeper
+  (`Simplifier.rewrite`, `holds`); a match through another member of a class (`Binding.unfolded`) only if the result
+  is no larger. Rules with conditions only while the depth is positive (depth 1 in the cheap phase, 3 in the
+  expensive one).
+- **Nodes without variables** give no instances; the rounds simplify them, so what they give is a fact of the frame.
+  Unit equations need no rule: the classes are their rules (congruence closure is completion for ground equations).
+- **Forward rules**: the rest (disjunctive conclusions, several literals, comparisons, equations of nodes), made into
+  instances by `Instances` (step 2), bounded by generations.
+- **A rule never applies inside its own node**: `Rule.source` and `Theories.without`; the rules of axioms have no
+  source, they are never replaced.
+- **Set of support**: forward rules match the terms of the sequent and of its instances, not terms that only the
+  axioms and the prelude mention.
+- **Not implemented**: roots that follow the direction of the rules (a step `t → t'` marking `t` reducible, roots the
+  least members that are not reducible). With quantified equations used only as rules, the classes hold ground
+  equations only, which have no direction of their own; whether the roots still need to follow the rules is open.
+
+### Nested frames
+
+A node is simplified in a frame on top of its parent's theories, without its own rules (`Theories.without`). It
+returns a value, no reference (`Simplifier.node`, `Seqn.nested`):
+
+- **the node in its new form**: gone if its frame is inconsistent (the clause is valid), units of the parent if only
+  facts without bound variables remain, which go into the parent's theories;
+- **the variables `xs` that the parent binds** for these facts: `forall ys. not (forall zs. not (h₁ && ... && hₖ))` is
+  `forall ys. exists zs. h₁ && ... && hₖ`, and once the node's own `ys` are gone the `hᵢ` are facts of the parent and
+  `zs` move into its prefix (`Seqn.nested`); they are renamed apart already, so the parent binds them as they are;
+- **the terms without bound variables** that became known in it (knowing a term is sound; planned, not implemented:
+  a frame's terms stay in it).
+
+What is derived under the node's own facts stays inside, it holds only under them.
+
+### Signatures
+
+As implemented (Dec 14, 2026), abridged:
+
+```scala
+// a sequent being worked on: its bound variables, what is known in it, its units as added, its nodes
+case class Frame(xs: List[Var], theories: Theories, units: List[Fact.Literal], nodes: List[Fact.Node])
+
+// what is known in a frame: equations in the classes, comparisons in the simplex, other literals by lookup, the
+// solutions of equations of arithmetic, the nodes known, the rewrite rules, the instances
+case class Theories(classes: Classes, linear: Simplex[List[Expr]], literals: Set[Expr], nodes: Set[Seqn],
+    solutions: Map[Expr, (Expr, Expr)], rules: Rules, instances: Instances, conflict: Boolean, scope: Set[Var]):
+  def assume(units: List[Expr], nodes: List[Seqn], generation: Int, axiom: Boolean): Theories
+  def implied(phi: Expr): Boolean
+  def redundant(phi: Expr): Boolean           // implied by the others, its own entry or bound removed
+  def drop(phi: Expr): Theories                // for the units printed after a redundant one
+  def without(node: Seqn): Theories            // the frame of a node
+
+case class Simplifier(config: Config, state: State, depth: Int, instantiate: Boolean, except: Option[Expr]):
+  def simplify(parent: Theories, seqn: Seqn): Seqn   // open, rounds, print, define
+  def open(parent: Theories, seqn: Seqn): Frame      // step 1, the nodes known with their rules
+  def rounds(frame: Frame, budget: Int): Frame       // step 3
+  def print(frame: Frame): Seqn                      // step 5
+  def settle(theories: Theories): Theories           // step 2: fresh instances derived (see derive)
+
+case class Rule(name: String, params: List[Var], lhs: App, rhs: Expr, conds: List[Expr],
+    ordered: List[(Var, Var)], source: Option[Seqn])
+case class Forward(clause: Seqn, triggers: List[Expr], source: Option[Seqn])
+case class Instances(patterns, bound, support, rules, terms, made, fresh, pending):
+  def assume(classes: Classes, units: List[Expr], nodes: List[Seqn], generation: Int, sourced: Boolean): Instances
+  def wait(instance: Seqn, generation: Int): Instances
+  def retry(decides: Expr => Boolean): Instances     // pending instances with a decided literal fresh again
+
+object Simplex:
+  def redundant(con: Constraint[A]): Boolean   // its own bound removed (remove), the tableau unchanged
+```
+
+### Earlier designs (Dec 9, 2026)
+
+- **Halves**: each fact in the context of all others, the facts of one half simplified in the context of the other,
+  recursively (about n log n additions, 2n contexts sharing structure), reused across rounds by identity. Slow: each
+  context decided the pending instances it inherited and matched again; the reuse saved 5–15 % of the literals and
+  changed no result.
+- **Chain**: each fact in the context of the simplified facts before it, the directions alternating per round
+  (commit 36ae4a81). Faster on every ACSL task than the halves, but a fact does not see all its neighbours: one implied
+  only by a fact before it and one after it together is never found redundant (`half`, one goal fewer).
+- **Prefix and suffix combined** (discussed, not implemented): the simplified prefix accumulated, the unsimplified
+  suffix built in reverse, combined per fact by replaying one side's theory state into the other (about n²/4 entries)
+  or on demand (joint classes found across two layers of merges; the simplex does not combine on demand).
 
 ## The theories
 
-Each theory is a persistent structure with the same three operations: add a fact (yielding the new state and its
-delta), answer the questions of the simplifier, and nothing else; leaving a context is dropping it.
+Each theory is a persistent structure with the same operations: add a unit (yielding the new state and its delta),
+answer the questions of the simplifier, print what it holds; leaving a context is dropping it. Two theories and
+forwarding:
 
-- **Classes with congruence** (`simplify.Classes`): union-find whose members point at their roots, roots by a fixed
-  order (rank, size of the term, `Order`), so that the result does not depend on the order of merges; congruence by
-  normalizing the registered terms over the roots after a batch (`close`). They hold equations from facts, from
-  rewriting, and from instances.
+- **Classes with congruence** (`simplify.Classes`): union-find whose members point at their roots, roots the least
+  members by a fixed order (rank, size of the term, `Order`; `Classes.orient`), so that the result does not depend on
+  the order of merges (roots that follow the rules: see "Rules", not implemented); congruence by
+  normalizing the registered terms over the roots after a batch (`close`). Atoms are members of the classes of `true`
+  and `false`; disequations are pairs of roots. Arithmetic terms are in canonical form (`Poly`), equations of
+  arithmetic solved for their greatest variable and substituted inside arithmetic only.
 - **Linear arithmetic** (`seqn.Simplex`, new): the general simplex of Dutertre and de Moura over the monomials as
-  atoms, persistent (pivots share structure), strict bounds by δ, bounds of atoms for splits and fixed values, its delta
-  the atoms whose bounds changed. Integer reasoning stays with `Poly` (gcd, tightening).
-- **Literals and clauses**: the other literals by lookup, the nodes among the facts (quantified clauses) for
-  instances and lookup.
-- **Solutions**: equations of arithmetic solved for their greatest variable, substituted inside arithmetic only.
-- **Forwarding** is a theory, too: the known terms (by function), the rules of the quantified clauses (by the function
-  of each trigger), the instances made and pending; adding a fact registers its terms and, if it is a clause, its
-  rules, and matches new terms against all rules and new rules against all terms (semi-naive), up to a bound on
-  generations.
+  atoms, persistent (pivots share structure), strict bounds by δ, bounds of atoms for splits and fixed values; every
+  bound of a constraint is recorded, the tightest in force, so that a redundant one can be removed (`remove`).
+  Integer reasoning stays with `Poly` (gcd, tightening).
+- **Instances** (`seqn.Instances`): the known terms (by function), the forward rules (by the function of each trigger,
+  with their source), the instances made, fresh, and pending; adding a unit registers its terms, a node registers its
+  rules; new terms are matched against all rules and new rules against all terms (semi-naive), and the known terms
+  with a member of a merged class again, up to a bound on generations.
 
-## Rewriting into the classes
+Clauses are nodes (with no variables of their own), not a theory: their alternatives are the frames' business and
+their instances forwarding's.
 
-A rewrite step `t → t'` is an equation: it merges the classes of `t` and `t'` in the context where it was found, and
-the root of the class, the least member by the fixed order, is what the summary prints (extraction).
-
-- **No term is lost**: `LitInt(2)` and `2`, `sum($LS($LZ), n)` and `sum($LZ, n)` stay members of one class, so rules
-  and triggers keep matching them; the fuel of Dafny needs no special treatment, the synonym and the definition both
-  just add equations.
-- **Unconditional rules** give equations valid everywhere; **conditional ones** are valid in the context where their
-  conditions held and go with it. This keeps the decision that proved side conditions are not facts: what is kept is
-  the result of the rewrite, in the context that justified it, dropped with that context.
-- **Bounded**: the rules terminate as rewriting (ordered rules, non-recursive definitions), each term adds its chain
-  of rewrites; instances are bounded by generations.
+- **Solved forms à la Shostak** (planned): the classes solve an equation into `x == t` over fresh parameters, which
+  the frame binds in its `xs` (and the parent through `Result.xs` when facts move up): `2x == 3y` into `x == 3k`,
+  `y == 2k`; `is_cons(x)` into `x == cons(h, t)`; `fst(p) == a` into `p == (a, b)`. The canonizer is the one we have
+  (`Poly`, extraction), the solver is per theory. Open: the parameters must be less than the variables they solve
+  (solutions contain only lesser factors), but the original variables should be the roots for printing, which
+  projects the parameters out (`is_cons(x)`, `head(x)`; for integers a divisibility or the original equation); the
+  invariant of the fact layer is then equivalence up to the parameters.
+- **Bounded**: rewriting terminates if the rules do, as written (non-recursive definitions, ordered rules); the
+  simplifier does not check it; instances are bounded by generations. Conditions of rules are checked at a depth, not recorded: what is
+  kept is the result.
 
 ## Instantiation, after resolution
 
@@ -131,8 +289,11 @@ Instantiating a quantified clause at the terms of the context is resolution with
   modulo the classes, e.g. `$Is(c, T)` against the fact `$Is(a, T)`.
 - **Set of support**: triggers match the terms of the sequent and of its instances, not terms that only the prelude
   mentions, so a large prelude does not instantiate itself.
-- **Conflicting instances first** (Reynolds, Tinelli, de Moura, FMCAD 2014): an instance that refutes the sequent
-  closes it; among the pending ones, those with fewest undecided literals are tried first.
+- **Conflicting instances** (Reynolds, Tinelli, de Moura, FMCAD 2014): an instance that refutes the sequent closes
+  it. Planned, not implemented: among the pending ones, those with fewest undecided literals first.
+- **Pending instances**: an instance with more than one literal left waits, and is retried when the theories decide
+  one of its literals (`Instances.retry`); an instance with one literal left derives its negation: its units are
+  assumed, its quantified facts give rules and instances of their own, the rest waits.
 - **Redundancy**: instances that the context implies are not added; facts implied by the others disappear from the
   summary (they simplify to true).
 
@@ -146,10 +307,12 @@ Instantiating a quantified clause at the terms of the context is resolution with
 
 ## Output: the canonical summary
 
-The summary of a sequent is its facts written over the roots of the classes of their context, conclusions put back
-(`concl`), nested nodes as quantified implications; what is derived and cached (instances, rewrite equations, the
-classes, the simplex) is not printed. Facts that simplified to true are gone; a sequent whose context is inconsistent
-is true. At a `check-sat`, the facts are assertions again.
+The summary of a sequent is its units printed by the theories (the classes as generators, the comparisons and
+disequations that are not redundant), its nodes printed recursively, terms written over the roots of the classes,
+conclusions put back (`concl`), nodes as quantified implications; what is derived (instances, rewrite steps,
+congruences) is not printed. Facts that simplified to true are gone, as are units that the units printed before them
+imply; a sequent whose context is inconsistent is true. At a `check-sat`, the facts are assertions again, the axioms
+as written.
 
 ## Literature
 
@@ -163,19 +326,20 @@ is true. At a `check-sat`, the facts are assertions again.
 - **The simplex of DPLL(T)** (Dutertre, de Moura, CAV 2006): fixed tableau, bounds undone.
 - **Contextual simplification of formulas**: Dillig, Dillig, Aiken, "Small formulas for large programs" (SAS 2010),
   each leaf under the constraint of its surroundings, by a solver; ACL2 and Nqthm rewrite each literal of a clause
-  assuming the others false; z3's `ctx-solver-simplify`.
+  assuming the others false, ACL2 with parent trees on derived facts so that a literal is not simplified by what was
+  derived from it; z3's `ctx-solver-simplify`.
 - **Resolution**: unit-resulting and hyper-resolution (instances as resolvents), set of support, subsumption;
   conflict-based instantiation (Reynolds et al. 2014); Inst-Gen (Korovin).
 - **Incremental maintenance**: DRed (Gupta, Mumick, Subrahmanian 1993) for replaced facts; persistent union-find
   (Conchon, Filliâtre 2007); CC(X) (Conchon et al.) for congruence with theories.
 
-New, as far as we know: contexts that follow the sequent, persistent values whose theories include forwarding, with
-the discipline that a fact never sees itself nor what was derived from it.
+New, as far as we know: the units of a sequent printed back from their theories instead of simplified one by one,
+all-but-one by removing a bound or an entry, and nested sequents as frames on the theories of their parents.
 
-## State of the second generation (Dec 9, 2026)
+## State of the second generation (Dec 9, 2026, the chain; history)
 
-Implemented: `Seqn`, the theories with a new simplex, one chained context per sequent, forwarding as a theory, case
-splits, with these refinements found on the examples:
+Implemented then: `Seqn`, the theories with a new simplex, one chained context per sequent, forwarding as a theory,
+case splits, with these refinements found on the examples:
 
 - **Known terms across rounds**: the terms that a sequent contained in any round stay known in its context, which
   replaces rewriting into the classes for the purpose of triggers (`sum` of Dafny is decided: its fuel and `LitInt`
@@ -195,19 +359,105 @@ Results on the 20 ACSL tasks: 15 close as many goals as the first generation, mo
 lines after the push (first generation: 175–243), `sum` closed. SMT-LIB (halves): all outputs sat, the largest `qlock`
 instances time out.
 
-## Steps (as planned; 3 and 7 were replaced by the chain, see "One context per sequent, as a chain")
+## State (Dec 14, 2026)
 
-1. This plan; `Seqn` with building and printing; `-seqn` prints the summary without simplifying; examples read back.
-2. The theories: `seqn.Simplex`, the context (classes, simplex, literals, clauses, solutions); the cheap
-   simplification of literals by parts and layers, rebuilt every round. Check: the ACSL sample and the SMT-LIB sample
-   as with `-simplify`.
-3. Persistence: parts remember their context and result; reuse across rounds by identity. Check: same results, fewer
-   steps (`-debug stats`).
-4. Forwarding as a theory, instances normalized by the simplifier, productive ones as facts, pending ones retried,
-   literal triggers. Check: `max` and the ACSL tasks with quantified invariants.
-5. Rewriting into the classes. Check: the Dafny queries with fuel (`sum`).
-6. The expensive phase: side conditions at depth, case splits, more generations.
-7. Dirty literals by deltas instead of identity; measurements.
+Implemented: frames (`Frame`, `Theories`, `Simplifier`), units printed back with sequential redundancy, nodes in
+rounds, rules and instances, pending instances retried on decided literals, axioms as written. Removed: the chain,
+the check at the output, the watches. Fixed on the way: the triggers of a node are found in its body without its
+binder (before, `Simplify.subterms` stopped at the binder and comparisons became triggers).
+
+On the 20 ACSL tasks with `-seqn` alone, against the first generation: the same answers on 17, `eqn3` and
+`partial_mod_count_limited_1` one goal fewer each (case splits only at the top level, not under a nested `∀`),
+`standard_init6` one goal left (6 s); the residual goals 2–3 times smaller (`lcm1` 4,736 to 1,329 characters,
+`geo1` 2,135 to 785 before axioms as written, `hard2` 915 to 390). Idempotence: feeding the output back changes 1 of
+20 (`hard2`, which misses the instance `pow2(2p)` of the axiom `pow2 p ⇒ pow2 (2p)` on the first pass; not traced).
+`max-Impl` 3.9 s, `max-CheckWellFormed` 1.5 s, `sum` closed, `wrong` open, as it should be.
+
+## Steps
+
+Done: `Seqn` with building and printing; the theories with `seqn.Simplex`; frames with units printed back; nodes as
+frames in rounds; rules and instances with semi-naive matching and generations; the cheap and the expensive phase;
+case splits at the top level; axioms as written. Replaced: contexts by halves, reuse by identity, the chain (see
+"Earlier designs"); removed: the check, the watches.
+
+Next, each checked on the ACSL sample, `max`, `sum`, and `wrong`:
+
+1. **Case splits under nested quantifiers**, by a generic strategy (`eqn3`, `partial_mod_count`; postponed).
+2. **The missed instance of `hard2`.**
+3. **A cost profile** by component (matching, additions, printing, simplification of nodes).
+4. **Rounds by deltas**, if the profile shows that the rounds redo too much.
+
+The steps of the earlier plan (Dec 9), for reference:
+
+1. **`Theories` and `Layers`** out of the current `seqn.Context`: the classes (with atoms and disequations) and the
+   simplex of one layer; two layers with additions into a layer and those above, each with its delta.
+2. **`Frame` with units and printing** (steps 1 and 5): units into the theories, rewriting on the way, printing once
+   (generators, redundancy by removing a bound or an entry); `-debug simplify` prints the frame per round. Nodes as
+   they are, no instances yet. Check: the arithmetic tasks of the ACSL sample.
+3. **Nodes as frames** (step 3): `Result` returned to the parent.
+4. **Rules and instances** (step 2, "Rules"): nodes as rewrite rules where they can be oriented, skipped in their own
+   node; the rest as forward rules, matched by `Forwarding` into `full`. Check: `max`, `sum`, the array tasks.
+5. **The check at the output** (step 6): measure how often it adds back, and what it costs.
+6. **Subscribers and rounds by deltas** (step 4): pending instances and nodes redone only when a delta triggers them.
+7. **The expensive phase and case splits** on the frame; measurements by component (matching, additions, checks at
+   the output, simplification of nodes).
+
+## Plan: axioms as written, equations of goals as forward rules (Dec 14, 2026)
+
+Implemented (see "Rules"). Found on `max-Impl`, which did not terminate, and `geo1`:
+
+- **The frame condition of Boogie**, `∀o. o != null ∧ alloc ⇒ $Heap[o] = $Heap[o]`, a hypothesis of the goal, was a
+  rewrite rule from a term to itself (`Rule.from` orients by `Classes.orient`, which leaves equal sides as they are),
+  and `Simplifier.simplify` took every result of `rewrite` as a step.
+- **The axiom `∀x. int_2_U(U_2_int(x)) = x`** (trigger `U_2_int(x)`) was used twice: as the rule
+  `int_2_U(U_2_int(x)) → x`, and through its instances as ground equations, e.g. `int_2_U(m) = u` for
+  `m = U_2_int(u)`. The classes orient that equation by size and make `int_2_U(m)` the root, against the rule; the
+  rule then matches `int_2_U(m)` through the member `U_2_int(int_2_U(m))` of the class of `m` and rewrites the root
+  to itself. Rule and classes ordered the same equation in opposite directions.
+- **The definition `∀x y z. g1(x, y, z) = rem(…)`** of `geo1` was oriented by size, as the folding rule
+  `rem(…) → g1(x, y, z)`; its instances had unfolded it. After the first round the simplified axiom is an `ite` and
+  gives no equation rule at all: simplifying an equation puts its sides into the normal order
+  (`cuvee.simplify.Simplify.orient`), which loses the written direction.
+
+The principle: the direction of a rule comes from the rule, not from the order of the classes; a quantified equation
+is used either as a rule or through its ground instances, never both.
+
+1. **Axioms are the quantified facts directly under the top-level conjunctions of an `assert` without negation**
+   (`Assert(Axiom, …)`). Everything else belongs to the sequent: whatever an `assert` reaches through a negation (the
+   VC of Boogie, `(assert (not (=> … )))`, has its frame conditions as hypotheses), quantified parts under an
+   implication or disjunction at the top (`(assert (=> p (forall …)))` holds only under `p`), and ground facts.
+   Cuvée's own goals are sequents anyway.
+2. **Axioms are not simplified.** They are taken as written, apart from the local normalization of `Seqn.facts`
+   (negations inwards, conjunctions as several facts). The sequent is simplified as now; its ground equations go into
+   the classes.
+3. **Axioms are classified once, at the start**, and their rules have no source node, so they are never replaced:
+   - an equation whose written left side is an application that binds all variables is a rewrite rule, oriented as
+     written, `lhs → rhs` with `lhs != rhs`, the other literals of the axiom its conditions; it gives no instances
+     (`g1(x, y, z) → rem(…)`, `int_2_U(U_2_int(x)) → x`);
+   - an atom of that kind is a rule to `true` or `false` as now, and is instantiated as well (its instances orient
+     nothing);
+   - everything else is a forward rule, instantiated by its triggers, its ground instances into the theories:
+     `∀x. x = f(g(x))` is a quantified fact, not a rule.
+4. **Quantified equations in goals are forward rules**, with triggers on both sides: `∀i. a[i] = b[i]` states a
+   relation, not a definition, and should be usable from `a[t]` and from `b[t]`; each instance `a[t] = b[t]` goes into
+   the classes, which pick the root. Hypotheses that are atoms keep their rules. The frame condition above then gives
+   instances `$Heap[t] = $Heap[t]`, which simplify to `true`.
+5. **Removed**: the condition in `Instances.assume` that skips the forward rules of nodes with an equation rule, the
+   check `lhs > rhs` in `Rule.from` and `Classes.greater` (unless still needed elsewhere), and the rules of node
+   equations in `Rule.from`.
+6. **Evaluation**, in this order: `max-Impl` and `max-CheckWellFormed` terminate (times, goals); `geo1` proves
+   `g1(1, z, z) = 0` again; the ACSL sample against the last run (goals left, goals true, residual sizes); the test
+   suite, whose expected outputs may change where axioms were printed simplified (reported, not regenerated); `sum`,
+   `wrong`, and the idempotence of `hard2`.
+
+Results: the tests pass; `max-Impl` terminates (3.9 s, a stack overflow before), `max-CheckWellFormed` 1.5 s with
+its refutation closed, `init` of `fuel` finishes (it timed out at 20 s); the ACSL sample leaves the same goals as
+before, `geo1` proves `g1(1, z, z) = 0` again, but its residual goal is larger (812 to 1,551 characters), since `g1`
+is now unfolded into its body as the definition says, where the order of sizes had folded the body into `g1`.
+
+Open: what "the written left side" is where the parser already swapped the sides of an equation; conditional axioms
+`∀x. c(x) ⇒ f(x) = t(x)` stay rules whose conditions are decided at a depth, as now; whether the equations of goals
+get triggers on both sides (they get those of `Forward.triggers`, the least applications that bind all variables).
 
 ## Later, from the first plan
 
@@ -215,10 +465,11 @@ instances time out.
   checks, enumeration through classes, views, proved conditions), an index of rules by head; relational e-matching
   (Zhang, Wang, Willsey, Tatlock, POPL 2022) for forward rules.
 - **Loops**: labels for loops, preserved atoms without unrolling (Houdini).
-- **Data types**: constructor hooks on merges (distinctness, injectivity).
+- **Data types**: constructor hooks on merges (distinctness, injectivity), as a Shostak solver (see "The theories").
 
 ## Open
 
-- Whether the expensive phase should be per part (when a part's context is new) rather than per round.
+- Whether the expensive phase should run per frame when its delta is large rather than per round.
+- Whether disequations between roots suffice, or the simplex needs them as well (`x != y` with bounds on Int).
 - Whether literal triggers flood on preludes, and whether the set of support is enough to bound them.
 - Traces and TEQ: not planned for this package.

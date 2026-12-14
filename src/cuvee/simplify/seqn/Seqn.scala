@@ -41,6 +41,14 @@ case class Seqn(xs: List[Var], facts: List[Fact]):
       yield fact.subst(that)
     Seqn(rename.lhs(xs), facts_)
 
+  // the sequent without the marks of conclusions, which are for printing only, so that sequents that differ in them
+  // are one for lookups and comparisons
+  def plain: Seqn =
+    val facts_ =
+      for fact <- facts
+      yield fact.plain
+    Seqn(xs, facts_)
+
   // the literals among the facts, also those of nested sequents
   def literals: List[Expr] =
     for
@@ -62,6 +70,12 @@ enum Fact:
   case Node(seqn: Seqn, concl: Boolean)
 
   def concl: Boolean
+
+  // the fact without the marks of conclusions (see Seqn.plain)
+  def plain: Fact =
+    this match
+      case Literal(phi, _) => Literal(phi, false)
+      case Node(seqn, _)   => Node(seqn.plain, false)
 
   def subst(su: Subst[Type, Expr]): Fact =
     this match

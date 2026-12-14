@@ -7,12 +7,12 @@ import cuvee.simplify.Comparison
 // the case splits that the expensive phase tries on a sequent (see Simplify.split), each a list of cases, formulas one
 // of which holds: the alternatives of a clause among the facts, the order of the index of a write and that of a read
 // over it, on Int one less than the other or the other way round, since the simplex does not combine a disequation
-// with bounds, the values of an integer term whose bounds in the context leave few, and the values of a remainder by
+// with bounds, the values of an integer term whose bounds in the theories leave few, and the values of a remainder by
 // a small literal, in this order, at most `splits` (see Simplify.splits)
 object Cases:
-  def splits(ctx: Context, seqn: Seqn, splits: Int): List[List[Expr]] =
+  def splits(theories: Theories, seqn: Seqn, splits: Int): List[List[Expr]] =
     val literals = seqn.literals
-    val candidates = alternatives(seqn) ++ indices(literals) ++ values(ctx, seqn, splits) ++ remainders(literals, splits)
+    val candidates = alternatives(seqn) ++ indices(literals) ++ values(theories, seqn, splits) ++ remainders(literals, splits)
     candidates.distinct.take(splits)
 
   // the alternatives of the clauses among the facts without variables: not (g₁ && ... && gₙ) holds if one gᵢ fails
@@ -36,14 +36,14 @@ object Cases:
         else List(Eq(i, j), Not(Eq(i, j)))
     pairs.distinct
 
-  // the values of the integer terms of comparisons among the facts whose bounds in the context of the facts leave at
+  // the values of the integer terms of comparisons among the facts whose bounds in the theories of the facts leave at
   // most `splits`
-  def values(ctx: Context, seqn: Seqn, splits: Int): List[List[Expr]] =
+  def values(theories: Theories, seqn: Seqn, splits: Int): List[List[Expr]] =
     for
       case Fact.Literal(Comparison(con), _) <- seqn.facts
       case List(term) <- con.form.coeffs.keys.toList
       if term.typ == Sort.int
-      case (Some(lower), Some(upper)) <- List(ctx.linear.bounds(Map(List(term) -> Rational(1))))
+      case (Some(lower), Some(upper)) <- List(theories.linear.bounds(Map(List(term) -> Rational(1))))
       if lower.d.isZero && upper.d.isZero && upper.c - lower.c < Rational(splits)
     yield
       for value <- (lower.c.num to upper.c.num).toList
