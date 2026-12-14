@@ -20,17 +20,22 @@ case class Forward(clause: Seqn, triggers: List[Expr], source: Option[Seqn]):
 // clauses of the prelude; instances are made up to the generation `bound`; `support` says whether the terms of new
 // facts are known, which is off for the prelude, so that it does not instantiate itself (set of support); `rules` are
 // indexed by the function of each of their triggers, `terms` are the known terms by function, with their generation;
-// `made` are the instances made, `fresh` those that the frame has not processed yet, and `pending` those that it could
-// not decide yet (see Pending)
+// `made` are the instances made, `fresh` those that the frame has not processed yet; `users` are the known terms by their
+// subterms, themselves included, so that merges visit only the terms that contain a member of a merged class (see
+// merged); `pending` are the instances that the frame could not decide yet, watched by the subterms of their literals
+// (see Instances.watched), so that new facts visit only those that they may decide (see retry), and `waited` counts
+// them, which orders them
 case class Instances(
     patterns: Map[Seqn, List[List[Expr]]],
     bound: Int,
     support: Boolean,
     rules: Map[Fun, List[Forward]],
     terms: Map[Fun, Map[Expr, Int]],
+    users: Map[Expr, Set[App]],
     made: Set[Seqn],
     fresh: List[(Seqn, Int)],
-    pending: List[Pending]
+    pending: Map[Expr, Set[Pending]],
+    waited: Int
 ):
   def rulesOf(fun: Fun): List[Forward] =
     rules.getOrElse(fun, Nil)
@@ -96,11 +101,16 @@ case class Instances(
     if members.isEmpty
     then this
     else
+      val found =
+        for
+          member <- members
+          term <- users.getOrElse(member, Set())
+        yield term
       val affected =
         for
-          (_, known) <- terms.toList
-          case (term @ App(_, _, _, _), generation) <- known.toList
-          if generation < bound && cuvee.simplify.Simplify.subterms(term).exists(members.contains)
+          term <- found.toList
+          generation = termsOf(term.fun)(term)
+          if generation < bound
         yield (term, generation)
       made(matches(classes, affected), "merges")
 
@@ -132,19 +142,36 @@ case class Instances(
   def taken: Instances =
     copy(fresh = Nil)
 
-  // an instance that is not decided yet waits
+  // an instance that is not decided yet waits, watched by the subterms of its literals; one without any can never be
+  // decided by new facts
   def wait(instance: Seqn, generation: Int): Instances =
-    copy(pending = Pending(instance, generation) :: pending)
+    val waiting = Pending(instance, generation, waited)
+    val pending_ =
+      Instances.watched(instance).foldLeft(pending): (pending, key) =>
+        pending + (key -> (pending.getOrElse(key, Set()) + waiting))
+    copy(pending = pending_, waited = waited + 1)
 
   // the pending instances fresh again of which the theories now decide a literal, since only those change when they
-  // are simplified again; the others keep waiting
-  def retry(decides: Expr => Boolean): Instances =
-    val (woken, waiting) =
-      pending.partition(_.instance.literals.exists(decides))
+  // are simplified again, among those watched by `keys`: the members of merged classes and the subterms of new units,
+  // the latest first, as they waited; the others keep waiting; a comparison that new facts imply only through other
+  // monomials (x <= 3 by x <= y and the new y <= 3) is not woken, which costs completeness, not soundness
+  def retry(keys: Set[Expr], decides: Expr => Boolean): Instances =
+    val watched =
+      for
+        key <- keys
+        waiting <- pending.getOrElse(key, Set())
+      yield waiting
+    val woken = watched.toList.filter(_.instance.literals.exists(decides)).sortBy(-_.order)
     Debug.count("seqn instance retried", woken.length)
     if woken.isEmpty
     then this
-    else copy(fresh = fresh ++ woken.map(p => (p.instance, p.generation)), pending = waiting)
+    else
+      val pending_ =
+        woken.foldLeft(pending): (pending, waiting) =>
+          Instances.watched(waiting.instance).foldLeft(pending): (pending, key) =>
+            val rest = pending.getOrElse(key, Set()) - waiting
+            if rest.isEmpty then pending - key else pending + (key -> rest)
+      copy(fresh = fresh ++ woken.map(p => (p.instance, p.generation)), pending = pending_)
 
   // the instances without the forward rules of a node, for the frame of that node
   def without(node: Seqn): Instances =
@@ -153,13 +180,17 @@ case class Instances(
       yield fun -> list.filter(_.source != Some(node))
     copy(rules = rules_)
 
-  // the terms registered in a generation
+  // the terms registered in a generation, and under each of their subterms
   def register(terms_ : List[App], generation: Int): Instances =
     val terms__ =
       terms_.foldLeft(terms): (terms, term) =>
         val known = terms.getOrElse(term.fun, Map())
         terms + (term.fun -> (known + (term -> generation)))
-    copy(terms = terms__)
+    val users_ =
+      terms_.foldLeft(users): (users, term) =>
+        cuvee.simplify.Simplify.subterms(term).distinct.foldLeft(users): (users, subterm) =>
+          users + (subterm -> (users.getOrElse(subterm, Set()) + term))
+    copy(terms = terms__, users = users_)
 
   // the rules registered under the function of each of their triggers
   def register(rules_ : List[Forward]): Instances =
@@ -174,12 +205,26 @@ case class Instances(
         rules + (fun -> (rules.getOrElse(fun, Nil) :+ rule))
     copy(rules = indexed)
 
-// an instance that the theories do not decide yet, and its generation
-case class Pending(instance: Seqn, generation: Int)
+// an instance that the theories do not decide yet, its generation, and its place in the order in which they waited
+case class Pending(instance: Seqn, generation: Int, order: Int)
 
 object Instances:
   val empty =
-    Instances(Map(), 0, false, Map(), Map(), Set(), Nil, Nil)
+    Instances(Map(), 0, false, Map(), Map(), Map(), Set(), Nil, Map(), 0)
+
+  // the keys that watch an instance, or that a new fact wakes: the subterms of literals at every depth, atoms included,
+  // without literal values, which would wake everything
+  def watched(instance: Seqn): Set[Expr] =
+    keys(instance.literals)
+
+  def keys(literals: List[Expr]): Set[Expr] =
+    val subterms =
+      for
+        phi <- literals
+        term <- cuvee.simplify.Simplify.subterms(atom(phi))
+        if !term.isInstanceOf[Lit] && term != True && term != False
+      yield term
+    subterms.toSet
 
   // the applications that literals mention, at which triggers match
   def terms(literals: List[Expr]): List[App] =

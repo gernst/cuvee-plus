@@ -15,9 +15,12 @@ import scala.math.Ordering.Implicits.seqOrdering
 // the literal it came from, so that printing that literal does not use it (see Frame.print); `nodes` are the nodes
 // known, by lookup; `rules` the rewrite rules of the prelude and of the nodes, `instances` the theory of instances;
 // `conflict` records two facts outside the simplex that contradict each other; `scope` are the free variables,
-// apart from which bound variables are renamed; a persistent value, which a nested frame extends
+// apart from which bound variables are renamed; `users` are the use lists of congruence closure: the registered terms of
+// the classes by their proper subterms, so that a merge visits only the terms that contain a member whose root it
+// changed (see close); a persistent value, which a nested frame extends, every operation updating it by what it adds
 case class Theories(
     classes: Classes,
+    users: Map[Expr, Set[Expr]],
     linear: Simplex[List[Expr]],
     literals: Set[Expr],
     nodes: Set[Seqn],
@@ -53,19 +56,21 @@ case class Theories(
       yield node.plain
     val known = added.copy(nodes = added.nodes ++ plain, rules = added.rules ++ rules_)
     val closed =
-      if known.classes.retired.length == classes.retired.length
+      if known.classes.retired eq classes.retired
       then known
-      else known.close
+      else known.close(classes)
     val merged = closed.merged(classes)
     val matched =
       closed.instances
         .assume(closed.classes, units, instantiated, generation, !axiom)
         .merged(closed.classes, merged)
-    // only new units and merges decide literals that were open before
+    // only new units and merges decide literals that were open before, those that mention their terms (see
+    // Instances.retry)
+    val keys = merged ++ Instances.keys(units)
     val instances_ =
-      if units.isEmpty && merged.isEmpty
+      if keys.isEmpty
       then matched
-      else matched.retry(closed.decides)
+      else matched.retry(keys, closed.decides)
     closed.copy(instances = instances_)
 
   // whether the theories decide a literal of a pending instance, a cheap lookup before it is simplified again (see
@@ -83,13 +88,19 @@ case class Theories(
 
   // the members of the classes that merged since `before`, whose roots it retired
   def merged(before: Classes): Set[Expr] =
-    val retired = classes.retired.take(classes.retired.length - before.retired.length)
     val members =
       for
-        root <- retired
+        root <- Theories.retired(classes.retired, before.retired)
         member <- classes.classOf(root)
       yield member
     members.toSet
+
+  // the members whose roots changed since `before`, of the classes merged since then
+  def changed(before: Classes): Set[Expr] =
+    for
+      member <- merged(before)
+      if before.find(member) != classes.find(member)
+    yield member
 
   // the theories that know the terms of literals, without assuming them, e.g. those of a sequent simplified in them,
   // only those whose variables are in scope: a term with a variable bound by a nested node is no term of this frame,
@@ -225,24 +236,36 @@ case class Theories(
         canon(expr)
 
   // the classes of two terms merged, which contradicts the theories if their roots are two different literals
+  // the sides that are new to the classes are registered in the use lists by their proper subterms
   def merge(left: Expr, right: Expr): Theories =
     val conflict_ = conflict || clash(classes.find(left), classes.find(right))
-    copy(classes = classes.merge(left, right), conflict = conflict_)
-
-  // the registered terms written over the roots again, each merged with what it becomes, until no term changes, so
-  // that the facts are followed transitively, e.g. y = x + 1 and x = 3 give y the root 4; each merge reduces the
-  // number of classes, so this terminates
-  def close: Theories =
-    val changed =
+    val users_ =
       for
-        expr <- classes.parent.keys.toList
+        side <- List(left, right).distinct
+        if !classes.parent.contains(side)
+      yield side
+    copy(classes = classes.merge(left, right), users = users_.foldLeft(users)(Theories.use), conflict = conflict_)
+
+  // the registered terms that contain a member whose root changed since `before` written over the roots again, each
+  // merged with what it becomes, until no term changes, so that the facts are followed transitively, e.g. y = x + 1 and
+  // x = 3 give y the root 4; the use lists find these terms, the others are written as before; each merge reduces the
+  // number of classes, so this terminates
+  def close(before: Classes): Theories =
+    val affected =
+      for
+        member <- changed(before)
+        expr <- users.getOrElse(member, Set())
+      yield expr
+    val pairs =
+      for
+        expr <- affected.toList
         expr_ = normalize(expr)
         if !classes.equal(expr, expr_)
       yield (expr, expr_)
 
-    if changed.isEmpty
+    if pairs.isEmpty
     then this
-    else changed.foldLeft(this)((theories, pair) => theories.merge(pair._1, pair._2)).close
+    else pairs.foldLeft(this)((theories, pair) => theories.merge(pair._1, pair._2)).close(classes)
 
   // whether two classes that are merged have different literals as their roots
   def clash(left: Expr, right: Expr): Boolean =
@@ -334,4 +357,20 @@ case class Theories(
 
 object Theories:
   val empty =
-    Theories(Classes.empty, Simplex.empty, Set(), Set(), Map(), Rules(Map()), Instances.empty, false, Set())
+    Theories(Classes.empty, Map(), Simplex.empty, Set(), Set(), Map(), Rules(Map()), Instances.empty, false, Set())
+
+  // the roots retired since `before`, newest first: the list of retired roots is persistent and grows at its front,
+  // so those of `before` are a tail of it, found by identity in time proportional to the new ones
+  def retired(roots: List[Expr], before: List[Expr]): List[Expr] =
+    if (roots eq before) || roots.isEmpty
+    then Nil
+    else roots.head :: retired(roots.tail, before)
+
+  // the use lists with a registered term under each of its proper subterms
+  def use(users: Map[Expr, Set[Expr]], term: Expr): Map[Expr, Set[Expr]] =
+    val subterms =
+      term match
+        case App(_, _, _, args) => args.flatMap(cuvee.simplify.Simplify.subterms).distinct
+        case _                  => Nil
+    subterms.foldLeft(users): (users, subterm) =>
+      users + (subterm -> (users.getOrElse(subterm, Set()) + term))
