@@ -73,7 +73,7 @@ case class Context(
       for
         phi <- facts
         if Rule.local(phi).isEmpty && Context.literals(phi)
-        rule <- Forward.from(instances.patterns, phi)
+        rule <- Forward.from(phi)
       yield rule
     closed.copy(rules = closed.rules ++ locals).instantiate(Context.terms(facts), forwards, generation)
 
@@ -88,10 +88,10 @@ case class Context(
   // the context closed again under the instances of its quantified facts, given the terms and rules that became known
   // in a generation: the rules at the new terms, and the new rules at all known terms, the other triggers of a rule
   // at the known terms, so that each instance is made once, when the last of its terms or its rule becomes known;
-  // terms of the bound, 1, trigger no instances, so that only the terms of the goal do; facts that merge classes later
-  // do not trigger the rules again, which the rounds of the simplifier make up for
+  // the facts of instances, of generation 1, trigger no instances, so that only the terms of the goal do; facts that
+  // merge classes later do not trigger the rules again, which the instances at each atom make up for (see at)
   def instantiate(terms: List[App], rules: List[Forward], generation: Int): Context =
-    if generation >= instances.bound
+    if generation > 0
     then this
     else
       val terms_ =
@@ -119,7 +119,7 @@ case class Context(
 
       (byTerms ++ byRules).distinct.foldLeft(ctx): (ctx, pair) =>
         val (instance, generation_) = pair
-        if generation_ > ctx.instances.bound || ctx.instances.made.contains(instance)
+        if ctx.instances.made.contains(instance)
         then ctx
         else
           Debug.count("simplify instances")
@@ -138,17 +138,17 @@ case class Context(
         phis.foldLeft(this)((ctx, psi) => ctx.derive(psi, generation))
 
       case Imp(ant, suc) =>
-        if holds(ant) then derive(suc, generation) else pending(phi, generation)
+        if holds(ant) then derive(suc, generation) else this
 
       case Eqv(left, right) =>
         if holds(left) then derive(right, generation)
         else if holds(right) then derive(left, generation)
-        else pending(phi, generation)
+        else this
 
       case Eq(left, right) if left.typ == Sort.bool =>
         if holds(left) then derive(right, generation)
         else if holds(right) then derive(left, generation)
-        else pending(phi, generation)
+        else this
 
       case Or(phis) =>
         val open =
@@ -159,12 +159,12 @@ case class Context(
         open match
           case Nil       => admit(List(False), generation)
           case List(psi) => derive(psi, generation)
-          case _         => pending(phi, generation)
+          case _         => this
 
       case Ite(test, left, right) =>
         if holds(test) then derive(left, generation)
         else if denied(literal(test)) then derive(right, generation)
-        else pending(phi, generation)
+        else this
 
       case Not(And(phis)) =>
         derive(Or(phis.map(Simplify.not)), generation)
@@ -184,10 +184,6 @@ case class Context(
           case _ if implied(phi_)          => this
           case Eq(_, _) | Comparison(_)     => admit(List(phi_), generation)
           case _                           => this
-
-  // an instance that is not decided yet is dropped
-  def pending(phi: Expr, generation: Int): Context =
-    this
 
   // whether the conjuncts of a formula are implied (see literal)
   def holds(phi: Expr): Boolean =
@@ -509,7 +505,7 @@ case class Context(
   // also if it was made and dropped where the term occurred before, e.g. at the top of a round, before the antecedents
   // of the atom were facts
   def at(atom: Expr): Context =
-    if instances.bound == 0 || instances.rules.isEmpty
+    if instances.rules.isEmpty
     then this
     else
       val found =

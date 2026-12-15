@@ -60,14 +60,9 @@ case class Simplify(config: Config, state: State, rules: Rules, active: Set[(Rul
 
       case None =>
         val root = ctx.canon(expr_)
-        if root.typ == Sort.bool && decidable(root) && ctx.implied(root) then True
-        else if root.typ == Sort.bool && decidable(root) && ctx.denied(root) then False
+        if root.typ == Sort.bool && ctx.implied(root) then True
+        else if root.typ == Sort.bool && ctx.denied(root) then False
         else root
-
-  // the formulas that the context decides: literals by the theories, other formulas by the lookup of an identical fact,
-  // e.g. a disjunction among the antecedents repeated among the succedents (see Context.implied)
-  def decidable(phi: Expr): Boolean =
-    true
 
   def simplify(ctx: Context, exprs: List[Expr]): List[Expr] =
     for expr <- exprs
@@ -475,7 +470,7 @@ object Simplify extends Transform:
       for (name, phi) <- general
       yield (phi, Rule.axiom(name, phi))
     val rules = Rules(state) ++ ruled.flatMap(_._2)
-    val instances = Instances(Map(), 1)
+    val instances = Instances.empty
     val looked =
       ruled.collect { case (phi, None) => phi }.foldLeft(Context.empty.copy(instances = instances))(_.axiom(_))
     val outer = looked.assume(assumptions.filterNot(quantified))
@@ -616,9 +611,14 @@ object Simplify extends Transform:
     Poly(ring, Poly.normalize(Poly.from(ring, App(fun, inst, typ, args))))
 
   // equal terms, literals, and the truth values are decided; an equation with true is the other side, one with false
-  // its negation; a conditional is lifted over the equation, e.g. ite(c, 1, 0) == 0 is ite(c, false, true), which is
-  // !c; lambdas are equal if their bodies are for all values of their variables, which are renamed apart; equations
+  // its negation; a conditional is lifted over the equation if the equations of both branches are decided on their
+  // own, e.g. ite(c, 1, 0) == 0 is ite(c, false, true), which is !c, but not otherwise, which would split the
+  // equation into cases, each decided in a context of its own, the business of a prover (ideas/simplify.md); lambdas
+  // are equal if their bodies are for all values of their variables, which are renamed apart; equations
   // on Int and Real that remain are those of polynomials, solved if possible (see Poly.eq)
+  def decided(phi: Expr): Boolean =
+    phi == True || phi == False
+
   def eq(left: Expr, right: Expr): Expr =
     (left, right) match
       case _ if left == right =>
@@ -632,10 +632,10 @@ object Simplify extends Transform:
       case (_, False) => not(left)
       case (False, _) => not(right)
 
-      case (Ite(test, a, b), d) =>
+      case (Ite(test, a, b), d) if decided(Simplify.eq(a, d)) && decided(Simplify.eq(b, d)) =>
         Ite(test, Simplify.eq(a, d), Simplify.eq(b, d))
 
-      case (d, Ite(test, a, b)) =>
+      case (d, Ite(test, a, b)) if decided(Simplify.eq(d, a)) && decided(Simplify.eq(d, b)) =>
         Ite(test, Simplify.eq(d, a), Simplify.eq(d, b))
 
       case (Lam(xs, body, _), Lam(ys, body_, _)) if xs.length == ys.length =>

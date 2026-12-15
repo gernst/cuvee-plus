@@ -175,7 +175,9 @@ or solvers consume.
   solution is substituted into it), not by normalizing everything
   again. The boolean structure (conjunctions, disjunctions, clauses) is
   exempt, since contexts take it apart in any form.
-- **Choices of the new simplifier must agree on one order** (`simplify.Order`):
+- **Choices of the new simplifier must agree on one order** (`simplify.Order`,
+  after the rank of a term by its theory, `Classes.rank`: literals,
+  variables, arithmetic, arithmetic with `div`/`mod`, other applications):
   the variable an equation is solved for, the solutions substituted into
   arithmetic (all factors less than the variable), the roots of classes, and
   the arguments that ordered rules permute. Solutions in terms of each other

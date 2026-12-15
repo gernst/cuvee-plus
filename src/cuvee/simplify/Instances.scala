@@ -2,19 +2,15 @@ package cuvee.simplify
 
 import cuvee.core._
 
-// what a context needs to stay closed under the instances of its quantified facts (see Context.instantiate):
-// `patterns` give the triggers of quantified facts (see Forward.from), instances are made up to the generation
-// `bound`, 0 for none; `rules` are the forward rules of the quantified facts, indexed by the function at the top of
-// each of their triggers, `terms` the terms that the facts mention outside quantifiers, by the function at their top,
-// with their generation, the least one in which they occur, `made` the instances made so far, and `pending` those
-// with their generation whose premises did not hold yet (see Context.derive)
+// what a context needs for the instances of its quantified equations and comparisons (see Context.instantiate,
+// Context.at): `rules` are the forward rules, indexed by the function at the top of each of their triggers, `terms` the
+// terms of the goal outside quantifiers, by the function at their top, with their generation, 0, and `made` the
+// instances made so far; instances are of one generation, made at terms of the goal only (ideas/simplify.md, "Plan:
+// the cheap simplifier")
 case class Instances(
-    patterns: Map[Expr, List[List[Expr]]],
-    bound: Int,
     rules: Map[Fun, List[Forward]],
     terms: Map[Fun, Map[Expr, Int]],
-    made: Set[Expr],
-    pending: List[(Expr, Int)]
+    made: Set[Expr]
 ):
   // the forward rules with a trigger that applies `fun`
   def rulesOf(fun: Fun): List[Forward] =
@@ -58,10 +54,5 @@ case class Instances(
     copy(rules = indexed)
 
 object Instances:
-  // no instances
   val empty =
-    Instances(Map(), 0, Map(), Map(), Set(), Nil)
-
-  // instances up to the generation `bound`, triggered by `patterns` where they are given
-  def apply(patterns: Map[Expr, List[List[Expr]]], bound: Int): Instances =
-    Instances(patterns, bound, Map(), Map(), Set(), Nil)
+    Instances(Map(), Map(), Set())

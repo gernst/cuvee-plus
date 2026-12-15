@@ -227,8 +227,8 @@ As planned, with these refinements, found on the checks:
   an instance whose conditions the inner antecedents decide was dropped and never made again (`brs1f`, `a[i$7] = 1`
   under `i$7 < i$3`). Cost: the terms of the atom times the forward rules, no pending instances.
 - **Read over write as a conditional** (`select-store-ite`, after the rules for an index decided equal or different):
-  `select(store(a, j, v), i)` is `ite(i == j, v, a[i])`, which the clauses take apart into literals, each decided in
-  the context of the others; the case split of the first generation is not needed for `eqn3`.
+  `select(store(a, j, v), i)` is `ite(i == j, v, a[i])`; removed again, since it is a case split (see "No case splits,
+  also not local ones").
 - **A disequation with a bound** (`Context.strict`): `t < i` on Int by `t <= i` and `t != i` among the literals.
 - **Bounds of `div` by a literal** for the simplex: `n * (a div n) <= a <= n * (a div n) + n - 1`.
 - **Anchored left-hand sides** (`Rule.anchored`): a comparison is a left-hand side only if a factor of the difference of
@@ -339,6 +339,51 @@ chain per constraint) and cost up to 70 % (n = 100 4.0 s to 6.7 s). A worklist a
 
 Still kept as assumed: quantified facts and clause facts (lookup of identical facts), terms substituted from solutions
 until the next round.
+
+**Native image and other inputs** (Dec 15, 2026, 0.55.3 with the clean-up, GraalVM native image built from the
+assembly, 10 s and a heap of 2 GB, `-Xmx2g`, since the native image cannot start under `ulimit -v`; load below 1.5,
+each run twice, equal within 0.02 s): the eleven ACSL tasks without `-split`
+
+| task | `-simplify` | `-prove` |
+|---|---|---|
+| `brs1f` (wrong) | 0.07 s, 1 goal (374) | 0.65 s, 1 (513) |
+| `eqn3` | 0.07 s, closed | 1.28 s, 1 (653) |
+| `half` | 0.05 s, 1 (265) | 0.14 s, closed |
+| `zero_sum_const4` | 0.12 s, closed | 7.13 s, 1 (1,337) |
+| `dijkstra` | 1.78 s, 1 (15,956) | killed at 10 s |
+| `standard_init6_ground-2` | 0.12 s, closed | 4.08 s, 1 (2,070) |
+| `rev-2-n-u` | 0.12 s, 1 (737) | 2.00 s, 1 (1,097) |
+| `partial_mod_count_limited_1` | 0.12 s, 1 (702) | 2.61 s, 1 (1,172) |
+| `sumt6` | 0.10 s, closed | 1.64 s, closed |
+| `geo1-ll_unwindbound5` | 0.13 s, 1 (1,403) | 2.46 s, 1 (658) |
+| `hard2_valuebound20` | 0.11 s, 1 (236) | 0.98 s, 1 (328) |
+
+The JVM adds about 0.9 s to each run; the residuals are the same.
+
+- *Dafny queries* (`examples/patterns`, `max-Impl` and `max-CheckWellFormed`; `init`, `wrong`, and two of `sum`
+  from the notes of the second generation): 0.1–0.3 s native (1.1–1.9 s on the JVM), output 15–35 % smaller, none
+  closed, `wrong` open as it should be; with `-seqn`, the refutation of `max-CheckWellFormed` and `sum` were closed:
+  they need the instances of the axioms of the prelude by their `:pattern`s, which the cheap simplifier does not
+  make (axioms are rules as written or looked up).
+- *SMT-LIB* (20 satisfiable instances of the sample of the second generation, every 71st of the sorted list): 18
+  outputs satisfiable by z3 like their inputs, no unsoundness seen; one killed at 10 s
+  (`storecomm_invalid_t3_pp_nf_ai_00060_002`, 43 KB), one not checked (z3 takes the file name `NUM870=1.smt2` for a
+  parameter); mostly under 0.5 s native, `092` 7.2 s on both, so the work of the simplifier, not the JVM; several
+  outputs larger than their input, up to 30 % (`swap_*`, `hash_sat_*`), since the bindings of `let` that are used more
+  than once become declared constants with an equation each (`storeinv_invalid_t1_np_nf_ai_00003_001`: 757 to 931
+  characters, the formula otherwise the same), not from simplification.
+
+**No case splits, also not local ones** (Dec 15, 2026): read over write as a conditional (`select-store-ite`) closed
+`eqn3`, `zero_sum_const4`, and `standard_init6_ground-2`, not by deciding the index but because `Simplify.eq` shifted
+the conditional out of the equation, `ite(t == i, v == w, a[t] == w)`, whose branches the strict conditional then
+simplified each in its own context: a case split on the index, local to the atom. The same as two conditional rules
+with the cases as conditions (`a[j := v][i] == w → true if i == j ==> v == w, i != j ==> a[i] == w`) is still a split,
+and nested writes make it exponential (2^k contexts for k writes with open indices), so the splits are left to the
+prover: `select-store-ite` is removed, and the shift of a conditional out of an equation is kept only where the
+equations of both branches are decided on their own, `ite(c, 1, 0) == 0` is `!c`, which is no split. Costs: `eqn3`
+(493 characters left, exactly the read over the write at `t <= i₃`), `zero_sum_const4` (220), and
+`standard_init6_ground-2` (1,610) stay open; restricting the shift changed nothing else, three residuals became
+slightly smaller (`partial_mod_count_limited_1` 1,009 to 923 characters).
 
 **Against `-prove`**, both without `-split`, 10 s and 2 GB per task, goals left and the size of their text:
 

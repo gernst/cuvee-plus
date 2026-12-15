@@ -207,8 +207,8 @@ object Rules:
     )
 
   // read over write, at an index of the class of the written one by its pattern, and at one equal to it or different
-  // from it by the context, e.g. by the simplex for indices of arithmetic, otherwise as a conditional of both cases,
-  // which the clauses take apart into literals, each decided in the context of the others (no case split);
+  // from it by the context, e.g. by the simplex for indices of arithmetic; a read whose index the context decides
+  // neither way stays, the case split is the prover's;
   // writes that are overwritten or write back what is stored already, writes to different indices
   // in the order of their indices, the least one innermost, so that two sequences of writes of the same values are one,
   // and an array equal to itself with a write exactly if it stores that value already
@@ -223,7 +223,6 @@ object Rules:
       Rule("select-store", App(Fun.select, List(Store(a, i, v), i)), v, Nil, Nil),
       Rule("select-store-equal", App(Fun.select, List(Store(a, j, v), i)), v, List(Eq(i, j)), Nil),
       Rule("select-store-other", App(Fun.select, List(Store(a, j, v), i)), Select(a, i), List(Not(Eq(i, j))), Nil),
-      Rule("select-store-ite", App(Fun.select, List(Store(a, j, v), i)), Ite(Eq(i, j), v, Select(a, i)), Nil, Nil),
       Rule("store-store", App(Fun.store, List(Store(a, i, v), i, w)), Store(a, i, w), Nil, Nil),
       Rule("store-select", App(Fun.store, List(a, i, Select(a, i))), a, Nil, Nil),
       Rule("store-commute", App(Fun.store, List(Store(a, j, v), i, w)), Store(Store(a, i, w), j, v), List(Not(Eq(i, j))), List((i, j))),

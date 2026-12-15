@@ -517,7 +517,7 @@ object Config:
     println("    print the version")
 
   // the version, also of the producer of witnesses (see yml.Witness)
-  val release = "0.55.3"
+  val release = "0.55.4"
 
   def version() =
     println("Cuvée " + release)

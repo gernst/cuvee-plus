@@ -8,34 +8,17 @@ import cuvee.core._
 case class Forward(vars: List[Var], triggers: List[Expr], fact: Expr)
 
 object Forward:
-  // the forward rules of a quantified fact, one per pattern, given by `patterns` (see Forward.patterns) or else
-  // computed (see triggers), those whose terms bind all its variables
-  def from(patterns: Map[Expr, List[List[Expr]]], phi: Expr): List[Forward] =
+  // the forward rules of a quantified fact, one per trigger (see triggers), those whose terms bind all its variables
+  def from(phi: Expr): List[Forward] =
     phi match
       case All(ys, body) =>
-        val candidates = patterns.getOrElse(phi, triggers(ys, body).map(List(_)))
         for
-          terms <- candidates
+          terms <- triggers(ys, body).map(List(_))
           if ys.forall(y => terms.exists(_.free.contains(y)))
         yield Forward(ys, terms, body)
 
       case _ =>
-        Nil
-
-  // the patterns of the quantified axioms among the commands, by the axiom, each the list of its terms (see
-  // Parser.assertion), e.g. those of the prelude of a Dafny query
-  def patterns(cmds: List[Cmd]): Map[Expr, List[List[Expr]]] =
-    val pairs =
-      for
-        case Assert(Axiom, Nil, phi, attrs) <- cmds
-        patterns =
-          for terms <- attrs.values[List[?]]("pattern")
-          yield
-            for case term: Expr <- terms
-            yield term
-        if patterns.nonEmpty
-      yield phi -> patterns
-    pairs.toMap
+        None.toList
 
   // the triggers of a quantified formula: the least applications in its body that contain all its variables and are no
   // arithmetic, formula, or variable, e.g. a[t] of forall t. 0 <= t < i ==> a[t] >= 0
