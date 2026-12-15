@@ -196,3 +196,17 @@ object Prove extends Transform:
     cmd match
       case Assert(_, _, True, _) => true
       case _                     => false
+
+// -normalize: the normalization of -prove into clauses (see Normalize) and nothing else, e.g. to inspect the goals as
+// the simplifier first sees them; rules and forward lemmas are kept as they are, like in Prove, and goals that
+// normalize to true are kept as well
+object Normalizing extends Transform:
+  def apply(config: Config, state: State, prefix: List[Cmd], cmds: List[Cmd], last: Option[Cmd]): (List[Cmd], Option[Cmd]) =
+    val cmds_ =
+      for cmd <- cmds
+      yield cmd match
+        case _ if cmd.isRule || Forward.is(cmd)   => cmd
+        case Assert(justify, params, phi, attrs) => Assert(justify, params, Normalize(phi), attrs)
+        case _                                   => cmd
+
+    (cmds_, last)

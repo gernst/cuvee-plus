@@ -10,6 +10,7 @@ import cuvee.core._
 import cuvee.pipe._
 import cuvee.smtlib.Solver
 import cuvee.prove.Prove
+import cuvee.prove.Normalizing
 import cuvee.transform.Fallback
 import cuvee.transform.Flat
 import cuvee.transform.Fuse
@@ -326,6 +327,12 @@ object Config:
         val config_ = config.using(Prove)
         (config_, rest)
 
+  val normalize =
+    flag("-normalize", "normalize the assertions into clauses as -prove does before and after each round of simplification, and nothing else"):
+      case (config, rest) =>
+        val config_ = config.using(Normalizing)
+        (config_, rest)
+
   val hybrid =
     flag("-hybrid", "inject the definitions of parallel composition into Dafny input: chan, event, history, send, receive"):
       case (config, rest) =>
@@ -445,7 +452,7 @@ object Config:
   // the options in groups, in the order of doc/options.md, for -help
   val groups = List(
     "input" -> List(arch, unbounded, entry_, include, hybrid),
-    "transformations" -> List(implement, instrument, vcgen, teq, chc, flat, prove, steps_, slice, rules, fallback, split, monomorph, fuse),
+    "transformations" -> List(implement, instrument, vcgen, teq, chc, flat, prove, normalize, steps_, slice, rules, fallback, split, monomorph, fuse),
     "output" -> List(print_, quiet, linewidth, unicode, known_, output),
     "solvers and answers" -> List(z3, cvc5, timeout_, witness),
     "debugging" -> List(debug_)
@@ -510,7 +517,7 @@ object Config:
     println("    print the version")
 
   // the version, also of the producer of witnesses (see yml.Witness)
-  val release = "0.54.1"
+  val release = "0.54.2"
 
   def version() =
     println("Cuvée " + release)

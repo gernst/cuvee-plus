@@ -1,0 +1,17 @@
+function g(x: int): int
+
+lemma {:rw} g_id(x: int)
+  requires x >= 0
+  ensures g(x) == x
+
+lemma nested(a: bool, b: bool, c: bool, d: bool)
+  ensures !(a && b && c && (d || g(0) == 0))
+
+lemma exists_premise(n: int, k: int)
+  requires n == 2 * k
+  ensures g(n) >= 0
+
+lemma trivial(a: bool)
+  requires a
+  ensures a
+
