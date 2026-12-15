@@ -1,6 +1,7 @@
 package cuvee.prove
 
 import cuvee.Config
+import cuvee.Debug
 import cuvee.Error
 import cuvee.sexpr
 import cuvee.pipe.Transform
@@ -9,7 +10,7 @@ import util.Rational
 
 // the deduction engine of -prove (see doc/prove.md and doc/prove.md): the assertions and
 // lemmas with the attribute :rw so far are rewrite rules and those with :fw forward lemmas (see Forward), which are
-// kept as they are, the goals and the other
+// kept as they are, as are function definitions, the goals and the other
 // assertions are simplified under a context of congruence classes and linear constraints with these rules (see
 // Simplify, Rewrite, Context), each with a fresh number of rewrite steps; goals that simplify to true are dropped;
 // with -rules, the rules applied follow each assertion as (set-info :used ((name count) ...))
@@ -27,19 +28,37 @@ object Prove extends Transform:
         ctx = fresh()
         cmd_ <- cmd match
           case _ if cmd.isRule || Forward.is(cmd) => List(cmd)
-          case proc: DefineProc                  => List(Slice.simplify(config, state, rules, forward, proc))
-          case _                                 => Eval.counterexample(cases(config, state, fresh, Simplify.simplify(config, state, ctx, cmd), 4)) :: used(config, ctx, cmd)
+          case _: DefineFun                      => List(cmd)
+          case proc: DefineProc                  => List(stats(cmd)(Slice.simplify(config, state, rules, forward, proc)))
+          case _                                 => stats(cmd)(Eval.counterexample(cases(config, state, fresh, Simplify.simplify(config, state, ctx, cmd), 4))) :: used(config, ctx, cmd)
         if !isTrivial(cmd_)
       yield cmd_
 
     (cmds_, last)
+
+  // the counters of -debug stats of the work on one command, reported and reset after it (see Debug.count)
+  def stats[A](cmd: Cmd)(work: => A): A =
+    val start = System.currentTimeMillis
+    val result = work
+    Debug.stats(label(cmd), System.currentTimeMillis - start)
+    result
+
+  // a command by its name, if it has one, for the report of -debug stats
+  def label(cmd: Cmd): String =
+    cmd match
+      case DefineProc(proc, _, _) => "procedure " + proc.name
+      case Assert(justify, _, _, attrs) =>
+        attrs.values[sexpr.Id]("named").headOption.map(id => justify.toString.toLowerCase + " " + id.text).getOrElse(justify.toString.toLowerCase)
+      case _ => cmd.getClass.getSimpleName
 
   // a goal that remains is proved by cases (see alternatives), each case with a context of its own, at most `depth`
   // splits deep; it is kept as it is unless all cases hold, so that the output does not multiply
   def cases(config: Config, state: State, fresh: () => Context, cmd: Cmd, depth: Int): Cmd =
     cmd match
       case Assert(justify, params, phi, attrs) if depth > 0 =>
-        alternatives(fresh, phi) match
+        val split = alternatives(fresh, phi)
+        if split.isDefined then Debug.count("case split")
+        split match
           case Some(phis) if phis.forall(phi_ => isTrivial(cases(config, state, fresh, Simplify.simplify(config, state, fresh(), Assert(justify, params, phi_, attrs)), depth - 1))) =>
             Assert(justify, params, True, attrs)
 

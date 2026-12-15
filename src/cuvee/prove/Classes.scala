@@ -1,5 +1,6 @@
 package cuvee.prove
 
+import cuvee.Debug
 import cuvee.core._
 
 object Classes:
@@ -165,7 +166,9 @@ case class Classes(
           True
         case _ if expr_.isArith =>
           Ring(expr_.typ) match
-            case Some(ring) => Arith.toPoly(ring, expr_, substitute(_, solutions)).normalize.toExpr(ring)
+            case Some(ring) =>
+              Debug.count("poly classes")
+              Arith.toPoly(ring, expr_, substitute(_, solutions)).normalize.toExpr(ring)
             case None       => expr_
         case _ =>
           expr_

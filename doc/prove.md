@@ -92,7 +92,7 @@ A formula follows from the context if denying it makes a theory inconsistent (`C
 
 ## Simplification
 
-[`Simplify`](../src/cuvee/prove/Simplify.scala) rewrites assertions and function definitions to a fixpoint;
+[`Simplify`](../src/cuvee/prove/Simplify.scala) rewrites assertions to a fixpoint; function definitions and
 attributes pass through, procedures go to `Slice`. Assertions are normalized into clauses (`Normalize`) before and
 after each round. `Normalize.lift` lifts `ite` out of atoms, `A[ite(c, a, b)]` to `ite(c, A[a], A[b])`, but not out of
 binders, derivatives, and `old`; `Split` uses it.

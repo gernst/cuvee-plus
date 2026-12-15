@@ -1,0 +1,71 @@
+package cuvee.simplify
+
+import cuvee.core._
+
+// a forward rule: the instances of `fact` by the bindings of `vars` under which the terms of `triggers` match terms
+// that occur, e.g. a[k] >= 0 of forall t. 0 <= t < i ==> a[t] >= 0 at a read a[k]; the terms of a multi-pattern match
+// with one binding; the other free variables of the triggers are fixed, e.g. the array a above
+case class Forward(vars: List[Var], triggers: List[Expr], fact: Expr)
+
+object Forward:
+  // the forward rules of a quantified fact, one per trigger (see triggers), those whose terms bind all its variables
+  def from(phi: Expr): List[Forward] =
+    phi match
+      case All(ys, body) =>
+        for
+          terms <- triggers(ys, body).map(List(_))
+          if ys.forall(y => terms.exists(_.free.contains(y)))
+        yield Forward(ys, terms, body)
+
+      case _ =>
+        None.toList
+
+  // the triggers of a quantified formula: the least applications in its body that contain all its variables and are no
+  // arithmetic, formula, or variable, e.g. a[t] of forall t. 0 <= t < i ==> a[t] >= 0
+  def triggers(ys: List[Var], body: Expr): List[Expr] =
+    val candidates =
+      for
+        case term @ App(_, _, _, args) <- Simplify.subterms(body)
+        if args.nonEmpty && !term.isArith && term.typ != Sort.bool && ys.forall(term.free.contains)
+      yield term
+    val least =
+      for
+        term <- candidates
+        if !candidates.exists(other => other != term && Simplify.subterms(term).contains(other))
+      yield term
+    least.distinct
+
+  // the instances of a rule with their generation, one more than that of the terms matched, by the bindings under
+  // which each trigger matches one of its candidates, given with their generation, modulo the classes (see
+  // Rewrite.bind)
+  // the other free variables of the triggers match only their class (see Matching)
+  def instances(classes: Classes, rule: Forward, candidates: List[List[(Expr, Int)]]): List[(Expr, Int)] =
+    val Forward(vars, triggers, fact) = rule
+    for
+      (Binding(su, _), generation) <- matches(classes, vars.toSet, triggers, candidates, Binding(Map(), false), 0)
+      if vars.forall(su.contains)
+    yield (Subst.from(vars, vars.map(su))(fact), generation + 1)
+
+  // the bindings by which each trigger matches one of its candidates, extending `binding`, with the greatest
+  // generation of the terms matched
+  def matches(
+      classes: Classes,
+      params: Set[Var],
+      triggers: List[Expr],
+      candidates: List[List[(Expr, Int)]],
+      binding: Binding,
+      generation: Int
+  ): List[(Binding, Int)] =
+    (triggers, candidates) match
+      case (Nil, Nil) =>
+        List((binding, generation))
+
+      case (trigger :: triggers_, terms :: candidates_) =>
+        for
+          (term, generation_) <- terms
+          binding_ <- Matching.bind(classes, params, trigger, term, binding)
+          result <- matches(classes, params, triggers_, candidates_, binding_, generation max generation_)
+        yield result
+
+      case _ =>
+        Nil

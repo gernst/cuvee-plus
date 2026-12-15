@@ -62,9 +62,12 @@ object Rewrite:
     // the rules applied while matching count only if this rule applies (see Context.applied)
     val applied = ctx.applied.value
     val ctx_ = ctx.copy(active = rule :: ctx.active)
+    Debug.count("rule attempted " + kind(rule.lhs))
+    val matches = matchesExpr(config, state, ctx_, rule.params, rule.vars, Set(), rule.lhs, self, Map(), Set(), expr, Subst.empty)
+    if matches.nonEmpty then Debug.count("rule matched " + kind(rule.lhs))
     val results =
       for
-        subst <- matchesExpr(config, state, ctx_, rule.params, rule.vars, Set(), rule.lhs, self, Map(), Set(), expr, Subst.empty)
+        subst <- matches
         subst_ <- conditions(
           config,
           state,
@@ -107,6 +110,7 @@ object Rewrite:
 
       // of several results, e.g. of a sum that matches in several ways (see matchesSummands), the first one is taken
       case rhs :: _ =>
+        Debug.count("rule applied " + kind(rule.lhs))
         // raised directly, not by Error.report, which would also wrap a stack overflow at this point; without the rule,
         // since whether the bound on the steps or the stack is exhausted first depends on the size of the stack
         if ctx.steps.value <= 0
@@ -117,6 +121,21 @@ object Rewrite:
         do ctx.applied := ctx.applied.value.updated(name, ctx.applied.value.getOrElse(name, 0) + 1)
         Debug.step("rewrite", Simplify.show(config.output.printer, expr), Simplify.show(config.output.printer, rhs))
         rhs
+
+  // the kind of a pattern for -debug stats, by the case of the matcher that handles it (see matchesExpr_)
+  def kind(pat: Expr): String =
+    pat match
+      case Apply(_: Var, _)         => "higher-order"
+      case _: Eps                   => "cases"
+      case _ if pat.isComparison    => "comparison"
+      case _ if pat.isSum           => "sum"
+      case App(fun, _, _, _) if fun == Fun.int.times || fun == Fun.real.times => "product"
+      case _: Trace                 => "trace"
+      case _: Maps                  => "maps"
+      case _: Invs                  => "invs"
+      case _: Component | _: History => "component"
+      case _: App                   => "application"
+      case _                        => "other"
 
   // the head of a term for the report of failed matches: the function of an application, the kind of a combinator
   def head(expr: Expr): Option[String] =
@@ -135,6 +154,7 @@ object Rewrite:
   // no condition holds, since every one would there, and the rules would apply without end at an unreachable position
   // (swap.dfy), which the simplifier still simplifies (see Simplify.simplify)
   def holds(config: Config, state: State, ctx: Context, phi: Expr): Boolean =
+    Debug.count("condition proved")
     val applied = ctx.applied.value
     val result =
       phi == True || !ctx.inconsistent && Simplify.simplify(config, state, ctx.neutral.copy(polarity = Some(true)), phi) == True
@@ -188,6 +208,7 @@ object Rewrite:
     else
       alternatives(config, state, ctx, pat, arg).iterator
         .map: (label, terms, fallbacks) =>
+          Debug.count("alternative " + label, terms.length)
           for
             e <- terms
             subst_ <-
@@ -1154,6 +1175,7 @@ object Rewrite:
   // which is nonnegative, or positive if strict; on Int, left < right is left + 1 <= right, hence never strict;
   // > and >= do not occur, the simplifier turns them into < and <= before rewriting
   def comparison(expr: Expr): List[(Ring, Boolean, Poly)] =
+    if expr.isComparison then Debug.count("poly matching")
     expr match
       case Ints.lt(left, right)  => List((Ints.ring, false, Arith.difference(Ints.ring, left, right, 1)))
       case Ints.le(left, right)  => List((Ints.ring, false, Arith.difference(Ints.ring, left, right)))

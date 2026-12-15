@@ -6,5 +6,3 @@ axiom {:rw} (forall x: int :: f(g(x)) == x);
 
 lemma {:rw} (forall x: int :: !(f(x) < 0));
 
-function h(a: int): bool { true }
-

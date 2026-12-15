@@ -133,6 +133,8 @@ object Forward:
     else saturate(config, state, ctx_, (pos ++ neg).flatMap(terms).distinct, ctx.forward)
 
   def saturate(config: Config, state: State, ctx: Context, terms: List[Expr], forward: List[Forward]): Context =
+    Debug.count("forward saturated")
+    Debug.count("forward tried", terms.length.toLong * forward.length)
     val inner = ctx.copy(forward = Nil)
     val facts =
       for
@@ -144,6 +146,7 @@ object Forward:
     // a conclusion is checked by its conjuncts, which is how the context records it
     val (ctx_, added) = facts.distinct.foldLeft((ctx, false)) { case ((ctx, added), (fw, phi)) =>
       val fresh = And.flatten(phi).filterNot(psi => Rewrite.known(ctx, ctx.known, psi) || ctx.implied(psi))
+      Debug.count(if fresh.isEmpty then "forward instance known" else "forward instance new")
       if fresh.isEmpty
       then (ctx, added)
       else

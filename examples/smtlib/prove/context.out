@@ -10,5 +10,3 @@
 
 (assert (<= x y))
 
-(define-fun g ((z Int)) Int 0)
-

@@ -1,6 +1,7 @@
 package cuvee.prove
 
 import util.Rational
+import cuvee.Debug
 import cuvee.Error
 import cuvee.core._
 
@@ -70,6 +71,7 @@ case class Poly(const: Rational, monos: List[Mono]):
   // normalize the monomials and merge those over the same atoms by adding their factors,
   // monomials without atoms are moved into the constant
   def normalize: Poly =
+    Debug.count("poly normalize")
     val (consts, monos_) = monos.map(_.normalize).partition(_.atoms.isEmpty)
     val const_ = consts.map(_.factor).foldLeft(const)(_ + _)
 

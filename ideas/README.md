@@ -34,6 +34,18 @@ analyses behind its items. Files marked as history record what was tried and not
 - [ltl.md](ltl.md): linear temporal specifications by weakest preconditions (ISoLA 2026): temporal
   `guarantees` of Dafny methods and loops with hypothesis operators, a forward generator in `-vcgen`, the
   lowering of the goals for solvers, and points of the paper to check.
+- [simplify.md](simplify.md): a new simplifier in the package `simplify` (branch `simplify`): the lessons of the
+  first generation (tag `simplify-closure`) and of the second (`-seqn`, removed), the decisions of Dec 15, 2026, and
+  the plan of the cheap simplifier that `-simplify` now is, from the designs of the first generation and of `-prove`,
+  with a prover on top: rounds at the top, rules as written with conditions that bind variables, no state across
+  rounds, instances of quantified equations and comparisons of the goal; measurements against `-prove`, what the
+  context does not renormalize, benchmarks of wrong VCs (twins).
+- [prover.md](prover.md): a new variant of `-prove` from scratch on top of the cheap simplifier, compared against
+  the current one: steps as transformations of the residual (case splits at the scope of their variables, instances,
+  unfolding, counterexamples), splits accepted if all cases close or all but one (whose guard becomes a fact), each
+  case by the full simplifier as in ACL2, or alternatively a search like DPLL (lookahead, failed decisions as facts,
+  the dilemma rule), forwarding split between the simplifier (database `{:fw}`) and the prover (prelude
+  `:pattern`s, generations), the staging of TEQ support, and findings from the work on `-simplify`.
 - [patterns.md](patterns.md): `-prove` on the SMT scripts of Dafny and Boogie with their prelude as it is, whose
   `:pattern`s are rules and forward lemmas (implemented): the classification of the prelude of an example, its
   effect, and the open points (queries as the whole stack, forward lemmas in refutations, map axioms, `Lit` and fuel,

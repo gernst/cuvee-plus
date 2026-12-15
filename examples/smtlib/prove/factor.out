@@ -6,17 +6,28 @@
 
 (declare-const d Bool)
 
-(define-fun f1 () Bool (or a (and c b)))
+(declare-const r1 Bool)
 
-(define-fun f2 () Bool (and a (or c b)))
+(assert
+  (= r1 (or a (and c b))))
 
-(define-fun f3 () Bool (or a c))
+(declare-const r2 Bool)
 
-(define-fun
-  f4
-  ()
-  Bool
-  (and (or a b) (or c d)))
+(assert
+  (= r2 (and a (or c b))))
 
-(define-fun f5 () Bool (and a b))
+(declare-const r3 Bool)
+
+(assert (= r3 (or a c)))
+
+(declare-const r4 Bool)
+
+(assert
+  (=
+    r4
+    (and (or a b) (or c d))))
+
+(declare-const r5 Bool)
+
+(assert (= r5 (and a b)))
 
