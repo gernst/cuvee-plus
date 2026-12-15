@@ -302,6 +302,18 @@ propagation over its two clauses (under `k$13 < tmp$15`, `k$13 == tmp$15` is den
 `k$13 == i$14`); unit propagation over ground clauses and conditionals among the facts is open, to be discussed for
 its cost.
 
+**Congruence merges for the simplex** (`Context.share`): when closing the classes merges two terms of arithmetic
+of which one is a factor of an atom of the simplex, their equation is added to the simplex, as Z3's e-graph notifies
+the theories of a merge of shared terms (`new_eq_eh`); the constraints there are not rewritten. Isabelle instead
+rewrites the goal and the hypotheses with the equation (`asm_simp`, `hyp_subst`), i.e. renormalizes, which is affordable
+once per tactic but not over many nested contexts. Measured on generated goals with n reads of an array and a chain of
+index equations (scratch, not tracked): with bounds on the reads only, or with names for them and the chain among the
+same antecedents, nothing is shared (the reads are not registered, or the halves of `nary` write the names over the
+roots first) and the times are equal (n = 800: 2.9 s, n = 400: 5.5 s against 5.6 s); with the chain in nested clauses
+below the names, it shares 137 to 1,735 equations and saves two rounds of ten: n = 25 1.4 s to 1.2 s, n = 100 4.3 s
+to 2.7 s, n = 200 17.4 s to 7.5 s; the rounds without it are also slower each, since literals about the merged reads
+stay open until a later round writes the facts over the roots. The eleven ACSL tasks are unchanged.
+
 **Against `-prove`**, both without `-split`, 10 s and 2 GB per task, goals left and the size of their text:
 
 | task | `-simplify` | `-prove` |

@@ -328,8 +328,22 @@ case class Context(
     if changed.isEmpty
     then this
     else
-      val ctx = changed.foldLeft(this)((ctx, pair) => ctx.merge(pair._1, pair._2))
+      val ctx = changed.foldLeft(this)((ctx, pair) => ctx.merge(pair._1, pair._2).share(pair._1, pair._2))
       ctx.close(ctx.classes.retired.take(ctx.classes.retired.length - classes.retired.length))
+
+  // the equation of two terms of arithmetic that congruence merged, for the simplex, if one of them is a factor of its
+  // atoms, as Z3's e-graph notifies the theories of a merge of their shared terms (new_eq_eh): otherwise a constraint
+  // on a[i] does not reach a[j] once i == j merges them, if a[j] is the root; the constraints there are not rewritten
+  def share(left: Expr, right: Expr): Context =
+    Ring(left.typ) match
+      case Some(ring) if linear.atoms.keys.exists(factors => factors.contains(left) || factors.contains(right)) =>
+        Debug.count("simplify congruence for the simplex")
+        val lower = Poly.constraint(ring, left, right, false)
+        val upper = Poly.constraint(ring, right, left, false)
+        copy(linear = constrain(List(lower, upper)))
+
+      case _ =>
+        this
 
   // whether two classes that are merged have different literals as their roots
   def clash(left: Expr, right: Expr): Boolean =
