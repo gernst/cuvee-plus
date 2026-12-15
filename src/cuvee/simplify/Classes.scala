@@ -49,9 +49,10 @@ object Classes:
   val empty = Classes(Map(), Map(), Nil)
 
   // the roots of two classes that are merged, the one whose class is merged into the other's first: the root is the
-  // simpler term, as which the other members are written, a literal before a variable or constant before any other
-  // term, then the smaller one, then the lesser in the order of terms (see Order); since a term is larger than its
-  // subterms, the root does not contain another member of its class, so writing terms over the roots does not loop
+  // simpler term, as which the other members are written, the one of the lesser rank (see rank), then the smaller one,
+  // then the lesser in the order of terms (see Order); since the rank of a term is at least that of its subterms and
+  // a term is larger than its subterms, the root does not contain another member of its class, so writing terms over
+  // the roots does not loop
   def orient(a: Expr, b: Expr): (Expr, Expr) =
     val weight_a = (rank(a), size(a))
     val weight_b = (rank(b), size(b))
@@ -59,13 +60,27 @@ object Classes:
     then (b, a)
     else (a, b)
 
+  // the rank of a term by the theory that can still work on it (ideas/simplify.md, "Plan: the cheap simplifier"):
+  // literals 0, variables and constants 1, arithmetic without div and mod 2, arithmetic with div or mod 3, other
+  // applications 4, e.g. reads of arrays, which arithmetic does not understand at all; the greatest of the term's own
+  // and its subterms', so that it is monotone
   def rank(expr: Expr): Int =
     expr match
-      case _: Lit                => 0
-      case True | False          => 0
-      case _: Var                => 1
-      case App(_, _, _, Nil)     => 1
-      case _                     => 2
+      case _: Lit            => 0
+      case True | False      => 0
+      case _: Var            => 1
+      case App(_, _, _, Nil) => 1
+      case App(fun, _, _, args) =>
+        val own =
+          if expr.isArith then 2
+          else if fun == Fun.int.div || fun == Fun.int.mod then 3
+          else 4
+        args.foldLeft(own)((rank, arg) => rank max this.rank(arg))
+      case _ => 4
+
+  // the kind of a term for the orientation of equations: a literal, a variable or constant, or another term
+  def kind(expr: Expr): Int =
+    rank(expr) min 2
 
   // the number of nodes of the tree of a term
   def size(expr: Expr): Int =

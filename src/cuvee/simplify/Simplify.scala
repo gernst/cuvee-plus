@@ -8,111 +8,66 @@ import cuvee.Debug
 import cuvee.pipe.Transform
 import cuvee.core._
 
-// the new simplifier (ideas/simplify.md): formulas in normal form, clauses forall xs. antecedents ==> succedents,
-// simplified bottom-up in context, in rounds as long as they change; every step leaves its result in normal form,
-// terms by the rules of their kind (see once) and by rewrite rules modulo the classes of the context (see Rewrite),
-// the boolean structure by flattening at the connective that is rebuilt (see Clause.structure)
-//
-// a phase of the simplifier: rules with conditions are tried while `depth` is positive, their conditions simplified at
-// depth - 1, so that the cheap phase (depth 1) decides them by normalization, unconditional rules, and the context
-// only, and the expensive phase (depth 3) by conditional rules, too, nested up to its depth (see Simplify.simplify),
-// and by case splits if `split`
-case class Simplify(config: Config, state: State, rules: Rules, depth: Int, split: Boolean):
+// the cheap simplifier (ideas/simplify.md, "Plan: the cheap simplifier"): formulas in normal form, clauses forall xs.
+// antecedents ==> succedents, simplified bottom-up in context, in rounds at the top as long as they change; every step
+// leaves its result in normal form, terms by the rules of their kind (see once) and by rewrite rules modulo the
+// classes and arithmetic (see rewrite, Matching), the boolean structure by flattening at the connective that is rebuilt
+// (see Clause.structure); one phase, without case splits and without a depth: the conditions of rules are decided by
+// the same simplifier, and `active` are the rules whose conditions are being decided at a term, which are not tried
+// there again, so that a cycle through conditions stops; `done` are the values bound to the variables of a rule whose
+// conditions are being decided, which are simplified already, as arguments of the term that the rule matched, and are
+// taken as they are, otherwise each nested condition would simplify them again, e.g. the remainders by 2^32 of C,
+// nested in each other, each with the conditions of mod-range; `polarity` is that of the position, true in a goal,
+// false in an antecedent, none at a neutral position, by which a formula is decided in an inconsistent context
+case class Simplify(config: Config, state: State, rules: Rules, active: Set[(Rule, Expr)], done: Set[Expr], polarity: Option[Boolean]):
   import Simplify.*
 
-  // one round: the formula simplified in the context, then as a clause, so that a formula that is a literal is a goal,
-  // e.g. a comparison is moved to the antecedents, and proved by cases if the phase splits
+  // one round: the formula simplified in the context that knows its terms, then as a clause, so that a formula that
+  // is a literal is a goal, e.g. a comparison is moved to the antecedents
   def round(ctx: Context, phi: Expr): Expr =
-    Debug.count("simplify round at depth " + depth)
+    Debug.count("simplify round")
     val phi_ = simplify(ctx.know(phi), phi)
     val phi__ = Clause.structure(phi_)
-    val phi___ = if split then cases(ctx, phi__) else phi__
-    Debug.info("simplify", "round at depth " + depth + ": size " + Classes.size(phi) + " to " + Classes.size(phi___))
-    phi___
-
-  // a clause proved by a case split: true if each case closes in the cheap phase, the clause as it is
-  // otherwise, so that splits never make a goal larger; the cases of a disjunction or an implication among the
-  // antecedents, of an index of a write and that of a read over it being equal or not, of the values of an integer
-  // term whose bounds leave few, and of the remainders by a small literal, in this order
-  def cases(ctx: Context, phi: Expr): Expr =
-    phi match
-      case True =>
-        phi
-
-      case Clause(xs, ant, suc) =>
-        val facts = ctx.assume(ant).deny(suc)
-        val splits = (alternatives(ant) ++ indices(ant ++ suc) ++ values(facts, ant ++ suc)).take(Simplify.splits)
-        val closing = copy(depth = Simplify.cheap, split = false)
-        val proved =
-          splits.exists: cases =>
-            cases.forall: fact =>
-              closing.closes(ctx, Clause(xs, fact :: ant, suc), Simplify.rounds)
-        if proved then True else phi
-
-  // whether rounds simplify a formula to true, as long as they change it, at most `budget`; several, since the terms
-  // at which quantified facts are instantiated may occur only after a round (see Context.instantiate), e.g. the read
-  // a[t] of a write a[i := v][t] once t != i
-  def closes(ctx: Context, phi: Expr, budget: Int): Boolean =
-    val phi_ = round(ctx, phi)
-    phi_ == True || phi_ != phi && budget > 1 && closes(ctx, phi_, budget - 1)
-
-  // the cases of an index of a write and that of a read over it, equal or not, on Int one less than the other or the
-  // other way round, since the simplex does not combine a disequation with bounds, e.g. t != i and t <= i to t < i
-  def indices(phis: List[Expr]): List[List[Expr]] =
-    val pairs =
-      for case Select(Store(_, i, _), j) <- phis.flatMap(subterms).distinct
-      yield
-        if i.typ == Sort.int
-        then List(Eq(i, j), Ints.lt(i, j), Ints.lt(j, i))
-        else List(Eq(i, j), not(Eq(i, j)))
-    pairs.distinct
-
-  // the alternatives of the disjunctions and implications among the antecedents
-  def alternatives(ant: List[Expr]): List[List[Expr]] =
-    ant.collect:
-      case Or(phis)      => phis
-      case Imp(phi, psi) => List(not(phi), psi)
-
-  // the equations of the integer terms of the comparisons with their values, if their bounds leave at most `splits`,
-  // and of the remainders by literals up to `splits` with their possible values
-  def values(facts: Context, phis: List[Expr]): List[List[Expr]] =
-    val bounded =
-      for
-        case Comparison(con) <- phis
-        case List(term) <- con.form.coeffs.keys.toList
-        if term.typ == Sort.int
-        case (Some(lower), Some(upper)) <- List(facts.linear.bounds(Map(List(term) -> Rational(1))))
-        if lower.d.isZero && upper.d.isZero && upper.c - lower.c < Rational(Simplify.splits)
-      yield
-        for value <- (lower.c.num to upper.c.num).toList
-        yield Eq(term, Lit(value, Sort.int))
-
-    val remainders =
-      for
-        case term @ Ints.mod(_, Lit(n: BigInt, _)) <- phis.flatMap(subterms).distinct
-        if 2 <= n.abs && n.abs <= Simplify.splits
-      yield
-        for value <- (BigInt(0) until n.abs).toList
-        yield Eq(term, Lit(value, Sort.int))
-
-    bounded.distinct ++ remainders
+    Debug.info("simplify", "round: size " + Classes.size(phi) + " to " + Classes.size(phi__))
+    phi__
 
   // `expr` simplified in the context `ctx`: simplified by its kind (see once), rewritten by a rule and simplified again,
   // or else written as the root of its class, and, if it is a formula, decided by the context, which compares facts
   // and formulas in normal form, hence afterwards
+  //
+  // in an inconsistent context, a dead position, e.g. the other branch of a decided conditional or a conjunct next to
+  // false, a formula is decided by its polarity, true at a positive and a neutral position, false at a negative one,
+  // the value that closes the goal, both equivalent there; a term stays as it is; neither is traversed
   def simplify(ctx: Context, expr: Expr): Expr =
+    if done.contains(expr)
+    then expr
+    else if ctx.inconsistent
+    then
+      Debug.count("simplify dead")
+      if expr.typ == Sort.bool then polarity.fold(True)(if _ then True else False) else expr
+    else if expr.typ == Sort.bool && Clause.isAtomic(expr) && !expr.isInstanceOf[Var] && expr.free.nonEmpty
+    then atom(ctx.at(expr), expr)
+    else atom(ctx, expr)
+
+  // an atom or term simplified, in the context with the instances at the terms of the atom (see Context.at)
+  def atom(ctx: Context, expr: Expr): Expr =
     val expr_ = once(ctx, expr)
-    Debug.count("simplify step at depth " + depth)
-    Rewrite(state, rules, ctx.classes, expr_, depth > 0, holds(ctx, _)) match
+    Debug.count("simplify step")
+    rewrite(ctx, expr_) match
       case Some(expr__) =>
-        Debug.count("simplify rewrite at depth " + depth)
+        Debug.count("simplify rewrite")
         simplify(ctx, expr__)
 
       case None =>
         val root = ctx.canon(expr_)
-        if root.typ == Sort.bool && ctx.implied(root) then True
-        else if root.typ == Sort.bool && ctx.denied(root) then False
+        if root.typ == Sort.bool && decidable(root) && ctx.implied(root) then True
+        else if root.typ == Sort.bool && decidable(root) && ctx.denied(root) then False
         else root
+
+  // the formulas that the context decides: literals by the theories, other formulas by the lookup of an identical fact,
+  // e.g. a disjunction among the antecedents repeated among the succedents (see Context.implied)
+  def decidable(phi: Expr): Boolean =
+    true
 
   def simplify(ctx: Context, exprs: List[Expr]): List[Expr] =
     for expr <- exprs
@@ -135,9 +90,85 @@ case class Simplify(config: Config, state: State, rules: Rules, depth: Int, spli
     for expr <- exprs
     yield solve(ctx, expr)
 
-  // the condition of a rule holds if it is simplified to true one level deeper
+  // the instance of the right-hand side of the first rule, global or of the context, whose left-hand side matches
+  // `expr`, its function at the top the term as it is, its arguments modulo the classes and arithmetic (see Matching),
+  // whose bindings are ordered as it requires, whose conditions hold, binding further variables (see conditions), and
+  // which is not active at `expr`; a rule that unfolds a definition the context knows applies only if its result is no
+  // larger than the term, e.g. b[i] becomes v under b == a[i := v], but writes are not commuted into the definition of
+  // an array, which would replace the name of the array by its definition
+  def rewrite(ctx: Context, expr: Expr): Option[Expr] =
+    expr match
+      case App(fun, _, _, args) if args.nonEmpty =>
+        val results =
+          for
+            rule <- (rules(fun) ++ ctx.rules(fun)).iterator
+            if !active.contains((rule, expr))
+            params = rule.params.toSet
+            binding <- top(ctx, params, rule.lhs, expr)
+            if rule.ordered.forall((x, y) => Order.less(binding.su(x), binding.su(y)))
+            _ = if rule.conds.nonEmpty then Debug.count("simplify conditions of " + rule.name)
+            Binding(su, unfolded) <- copy(active = active + ((rule, expr)), done = binding.su.values.toSet).conditions(ctx, params, rule.conds, binding)
+            rhs = Rewrite.instantiate(state, su, rule.rhs)
+            if !unfolded || Classes.size(rhs) <= Classes.size(expr)
+          yield rhs
+        results.nextOption()
+
+      case _ =>
+        None
+
+  // the bindings by which a left-hand side matches a term: a comparison by the difference of its sides, an application
+  // by its function at the top and its arguments modulo the classes and arithmetic
+  def top(ctx: Context, params: Set[Var], lhs: App, expr: Expr): List[Binding] =
+    expr match
+      case App(fun, _, _, args) if Matching.comparison(lhs).isEmpty =>
+        if fun == lhs.fun && args.length == lhs.args.length
+        then Matching.bind(ctx.classes, params, lhs.args, args, Binding(Map(), false))
+        else Nil
+
+      case _ =>
+        Matching.bind(ctx.classes, params, lhs, expr, Binding(Map(), false))
+
+  // the bindings under which the conditions hold, in their order (see Rule.modes): a condition whose variables are
+  // bound holds if it simplifies to true; an equation with unbound variables on one side simplifies the other side and
+  // matches the first against its class, e.g. d == 4 * q binds q by the term of d, x == s binds x to the value of s; an
+  // atom with unbound variables matches the atoms that hold in the context
+  def conditions(ctx: Context, params: Set[Var], conds: List[Expr], binding: Binding): Iterator[Binding] =
+    conds match
+      case Nil =>
+        Iterator(binding)
+
+      case cond :: rest =>
+        val unbound = (cond.free intersect params) -- binding.su.keySet
+        def bound(expr: Expr) = ((expr.free intersect params) -- binding.su.keySet).isEmpty
+        val bindings =
+          if unbound.isEmpty
+          then
+            if holds(ctx, Rewrite.instantiate(state, binding.su, cond))
+            then Iterator(binding)
+            else Iterator.empty
+          else
+            cond match
+              case Eq(left, right) if bound(left) =>
+                val value = neutral.simplify(ctx, Rewrite.instantiate(state, binding.su, left))
+                Matching.bind(ctx.classes, params, right, value, binding).iterator
+
+              case Eq(left, right) if bound(right) =>
+                val value = neutral.simplify(ctx, Rewrite.instantiate(state, binding.su, right))
+                Matching.bind(ctx.classes, params, left, value, binding).iterator
+
+              case App(_, _, _, _) =>
+                for
+                  fact <- ctx.atoms.iterator
+                  binding_ <- Matching.bind(ctx.classes, params, cond, fact, binding)
+                yield binding_
+
+              case _ =>
+                Iterator.empty
+        bindings.flatMap(conditions(ctx, params, rest, _))
+
+  // a condition holds if it simplifies to true, as a goal, at a positive position
   def holds(ctx: Context, cond: Expr): Boolean =
-    copy(depth = depth - 1).simplify(ctx, cond) == True
+    copy(polarity = Some(true)).simplify(ctx, cond) == True
 
   // a formula rebuilt by a connective or quantifier flattened as a clause, and simplified again if a bound variable is
   // eliminated by its definition, whose occurrences change by that (see Clause.define)
@@ -154,15 +185,23 @@ case class Simplify(config: Config, state: State, rules: Rules, depth: Int, spli
   // match are facts in its branch or result; connectives, negations, and quantifiers are flattened as clauses (see
   // structure); the variables of binders are renamed apart from those of the context, which writes its terms below the
   // binders, too (see Context.scope); the combinators of trace equation systems are kept
+  //
+  // the connectives carry the polarity of the position, flipped by a negation and in the antecedent of an implication,
+  // the branches of a conditional that is a formula keep it, since it is monotone in them; everything else, e.g. the
+  // test of a conditional, the sides of an equivalence, and the arguments of functions, is simplified at a neutral
+  // position (see parts)
   def once(ctx: Context, expr: Expr): Expr =
     expr match
       case _: Var | _: Lit | True | False =>
         expr
 
+      // strict in the antecedent: one that is false decides the implication
       case Imp(ant, suc) =>
-        val ant_ = simplify(ctx.deny(suc), ant)
-        val suc_ = simplify(ctx.assume(ant_), suc)
-        structure(ctx, Imp(ant_, suc_))
+        flipped.simplify(ctx.deny(suc), ant) match
+          case False => True
+          case ant_ =>
+            val suc_ = simplify(ctx.assume(ant_), suc)
+            structure(ctx, Imp(ant_, suc_))
 
       case And(phis) =>
         val phis_ = nary(ctx, phis, true)
@@ -173,7 +212,7 @@ case class Simplify(config: Config, state: State, rules: Rules, depth: Int, spli
         structure(ctx, Or(phis_))
 
       case Not(phi) =>
-        val phi_ = simplify(ctx, phi)
+        val phi_ = flipped.simplify(ctx, phi)
         structure(ctx, Not(phi_))
 
       case Bind(quant, bound, body) =>
@@ -181,6 +220,29 @@ case class Simplify(config: Config, state: State, rules: Rules, depth: Int, spli
         val body_ = simplify(ctx.know(re(body)), re(body))
         structure(ctx, Bind(quant, bound_, body_))
 
+      // strict in the test, which is neutral; the branches keep the polarity
+      case Ite(test, left, right) if expr.typ == Sort.bool =>
+        neutral.simplify(ctx, test) match
+          case True  => simplify(ctx, left)
+          case False => simplify(ctx, right)
+          case test_ =>
+            val left_ = simplify(ctx.assume(test_), left)
+            val right_ = simplify(ctx.deny(test_), right)
+            Ite(test_, left_, right_)
+
+      case _ =>
+        neutral.parts(ctx, expr)
+
+  // the simplifier at the opposite polarity, and at a neutral one
+  def flipped: Simplify =
+    copy(polarity = polarity.map(!_))
+
+  def neutral: Simplify =
+    if polarity.isEmpty then this else copy(polarity = None)
+
+  // one step at a position that is no connective, at a neutral polarity (see once)
+  def parts(ctx: Context, expr: Expr): Expr =
+    expr match
       case Eq(left, right) =>
         val left_ = solve(ctx, simplify(ctx, left))
         val right_ = solve(ctx, simplify(ctx, right))
@@ -245,11 +307,15 @@ case class Simplify(config: Config, state: State, rules: Rules, depth: Int, spli
         val right_ = solve(ctx, simplify(ctx, right))
         mod(left_, right_)
 
+      // strict in the test: a decided test selects its branch, the other is not simplified
       case Ite(test, left, right) =>
-        val test_ = simplify(ctx, test)
-        val left_ = simplify(ctx.assume(test_), left)
-        val right_ = simplify(ctx.deny(test_), right)
-        Ite(test_, left_, right_)
+        simplify(ctx, test) match
+          case True  => simplify(ctx, left)
+          case False => simplify(ctx, right)
+          case test_ =>
+            val left_ = simplify(ctx.assume(test_), left)
+            val right_ = simplify(ctx.deny(test_), right)
+            Ite(test_, left_, right_)
 
       // a read of a lambda is its body, simplified again for the value of its variable; reads and writes of arrays are
       // otherwise left to the rules (see Rules.arrays)
@@ -348,11 +414,17 @@ case class Simplify(config: Config, state: State, rules: Rules, depth: Int, spli
       case List(phi) =>
         List(simplify(ctx, phi))
 
+      // strict: a first half that contains the absorbing value, false in a conjunction, true in a disjunction, decides
+      // the whole, the second half is not simplified
       case _ =>
         val (left, right) = phis.splitAt(phis.length / 2)
         val left_ = nary(extend(ctx, right, positive), left, positive)
-        val right_ = nary(extend(ctx, left_, positive), right, positive)
-        left_ ++ right_
+        val absorbing = if positive then False else True
+        if left_.contains(absorbing)
+        then List(absorbing)
+        else
+          val right_ = nary(extend(ctx, left_, positive), right, positive)
+          left_ ++ right_
 
   def extend(ctx: Context, phis: List[Expr], positive: Boolean): Context =
     if positive
@@ -360,15 +432,8 @@ case class Simplify(config: Config, state: State, rules: Rules, depth: Int, spli
     else ctx.deny(phis)
 
 object Simplify extends Transform:
-  // the depth of the conditions of rules in the cheap and in the expensive phase, and the bound on the rounds
-  val cheap = 1
-  val expensive = 3
+  // a guard on the rounds, which end when the formula does not change
   val rounds = 64
-
-  // the bound on the case splits that the expensive phase tries per clause, and on the cases of each, and the bound on
-  // the generations of the instances of quantified facts (see Context.instantiate)
-  val splits = 4
-  val generations = 3
 
   // the subterms of a term below applications, the term included
   def subterms(expr: Expr): List[Expr] =
@@ -376,23 +441,34 @@ object Simplify extends Transform:
       case App(_, _, _, args) => expr :: args.flatMap(subterms)
       case _                  => List(expr)
 
-  // the axioms of the new commands are simplified together into facts, which replace them where the last of them was,
-  // preceded by the declarations of the constants that they introduce, in the context of the axioms flushed before
-  // (`prefix`, e.g. a prelude in front of a push), whose patterns are the triggers of their instances (see
-  // Forward.patterns); facts on constants that nothing else mentions are dropped with the constants (see
-  // unconstrained), which preserves satisfiability, not the models, hence only at the end of the input; the goals are
-  // simplified in the context of the facts; the other commands are kept as they are
+  // the quantified axioms, of the new commands and those flushed before (`prefix`, e.g. a prelude in front of a
+  // push), are taken as written (ideas/simplify.md, "Plan: the cheap simplifier"): a rewrite rule if they are one (see
+  // Rule.axiom), a quantified fact for lookup otherwise, and kept as they are; the other axioms of the new commands are
+  // simplified together into facts, which replace them where the last of them was, preceded by the declarations of the
+  // constants that they introduce, in the context of the axioms flushed before; facts on constants that nothing else
+  // mentions are dropped with the constants (see unconstrained), which preserves satisfiability, not the models, hence
+  // only at the end of the input; the goals are simplified in the context of the facts; the other commands are kept
+  // as they are
   def apply(config: Config, state: State, prefix: List[Cmd], cmds: List[Cmd], last: Option[Cmd]): (List[Cmd], Option[Cmd]) =
     val start = System.currentTimeMillis
+    def quantified(phi: Expr) = phi match { case All(_, _) => true; case _ => false }
     val assumptions =
       for case Assert(Axiom, Nil, phi, _) <- prefix
       yield phi
     val axioms =
-      for case Assert(Axiom, Nil, phi, _) <- cmds
+      for case Assert(Axiom, Nil, phi, _) <- cmds if !quantified(phi)
       yield phi
-    val rules = Rules(state)
-    val instances = Instances(Forward.patterns(prefix), generations)
-    val outer = Context.empty.copy(instances = instances).assume(assumptions)
+    val general =
+      for case (Assert(Axiom, Nil, phi, attrs), index) <- (prefix ++ cmds).zipWithIndex if quantified(phi)
+      yield (attrs.values[Any]("named").headOption.map(_.toString).getOrElse("axiom" + index), phi)
+    val ruled =
+      for (name, phi) <- general
+      yield (phi, Rule.axiom(name, phi))
+    val rules = Rules(state) ++ ruled.flatMap(_._2)
+    val instances = Instances(Map(), 1)
+    val looked =
+      ruled.collect { case (phi, None) => phi }.foldLeft(Context.empty.copy(instances = instances))(_.axiom(_))
+    val outer = looked.assume(assumptions.filterNot(quantified))
     val (consts, simplified) = this.facts(config, state, rules, outer, axioms)
 
     // constants are dropped only at the end of the input, since any later command may mention them again, e.g. an
@@ -417,12 +493,15 @@ object Simplify extends Transform:
 
     val ctx = outer.assume(facts)
     val position = cmds.lastIndexWhere:
-      case Assert(Axiom, Nil, _, _) => true
-      case _                        => false
+      case Assert(Axiom, Nil, phi, _) => !quantified(phi)
+      case _                          => false
 
     val cmds_ =
       for (cmd, index) <- cmds.zipWithIndex
       yield cmd match
+        case Assert(Axiom, Nil, phi, _) if quantified(phi) =>
+          List(cmd)
+
         case Assert(Axiom, Nil, _, _) if index == position =>
           consts.filterNot(dropped).map(DeclareFun(_, Attrs.empty)) ++ facts.map(Assert(Axiom, Nil, _, Attrs.empty))
 
@@ -486,25 +565,18 @@ object Simplify extends Transform:
         val facts = (ant ++ negated).sortBy(Clause.group)
         (consts, facts.map(su(_)))
 
-  // the formula simplified in the context `ctx`: cheap rounds as long as they change it, then an expensive round, and
-  // again, until the expensive round changes nothing either, at most `rounds` rounds in all
+  // the formula simplified in the context `ctx`, in rounds as long as they change it, at most `rounds`
   def simplify(config: Config, state: State, rules: Rules, ctx: Context, phi: Expr): Expr =
-    val cheap = Simplify(config, state, rules, this.cheap, false)
-    val expensive = cheap.copy(depth = this.expensive, split = true)
-    simplify(cheap, expensive, ctx, phi, rounds)
+    simplify(Simplify(config, state, rules, Set(), Set(), Some(true)), ctx, phi, rounds)
 
-  def simplify(cheap: Simplify, expensive: Simplify, ctx: Context, phi: Expr, budget: Int): Expr =
+  def simplify(simplifier: Simplify, ctx: Context, phi: Expr, budget: Int): Expr =
     if budget == 0
     then phi
     else
-      val phi_ = cheap.round(ctx, phi)
-      if phi_ != phi
-      then simplify(cheap, expensive, ctx, phi_, budget - 1)
-      else
-        val phi__ = expensive.round(ctx, phi)
-        if phi__ == phi
-        then phi
-        else simplify(cheap, expensive, ctx, phi__, budget - 1)
+      val phi_ = simplifier.round(ctx, phi)
+      if phi_ == phi
+      then phi
+      else simplify(simplifier, ctx, phi_, budget - 1)
 
   // the helpers of the terms, whose arguments are in normal form already
 
@@ -575,7 +647,7 @@ object Simplify extends Transform:
   def orient(phi: Expr): Expr =
     phi match
       case Eq(left, right) =>
-        (Classes.rank(left), Classes.rank(right)) match
+        (Classes.kind(left), Classes.kind(right)) match
           case (1, 0) | (1, 2) | (2, 0)              => phi
           case (0, 1) | (2, 1) | (0, 2)              => Eq(right, left)
           case _ if right.isArith && !left.isArith   => phi
@@ -613,6 +685,14 @@ object Simplify extends Transform:
 
       case (_, Lit(n: BigInt, _)) if n == -1 =>
         arith(Fun.int.uminus, Nil, Sort.int, List(left))
+
+      // a polynomial whose coefficients and constant the divisor divides, e.g. (6 * x + 4 * y) div 2 is 3 * x + 2 * y
+      case (_, Lit(n: BigInt, _)) if n != 0 && left.isArith =>
+        val (const, monos) = Poly.from(Ints.ring, left)
+        val divides = (const :: monos.map(_._1)).forall(k => k.den == 1 && k.num % n == 0)
+        if divides
+        then Poly(Ints.ring, Poly.normalize(Poly.scale((const, monos), Rational(1) / Rational(n))))
+        else Ints.div(left, right)
 
       case _ =>
         Ints.div(left, right)

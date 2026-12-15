@@ -1,7 +1,8 @@
 # A new simplifier: sequents whose theory states persist, so that costly steps are not repeated
 
-Status (Dec 15, 2026): two generations on the branch `simplify`; decided to build a third, cheap simplifier from the
-designs of `-simplify` and `-prove`, with a prover on top (see "Decisions (Dec 15, 2026)").
+Status (Dec 15, 2026): two generations on the branch `simplify`; a third, cheap simplifier from the
+designs of `-simplify` and `-prove` with a prover on top is being built in the package `simplify`, replacing both
+(see "Decisions (Dec 15, 2026)" and "Plan: the cheap simplifier"); `-seqn` is removed.
 
 - **First generation** (package `simplify`, `-simplify`, tag `simplify-closure`): formulas in clause normal form,
   rebuilt contexts in every round, peephole rules as rewrite rules modulo the classes, a cheap and an expensive
@@ -141,12 +142,169 @@ printing per round, was not profiled (`max-Impl`, `partial_mod_count`).
 
 ### Open
 
-- Instances in the simplifier: none, or one generation at the terms of the goal? With 5 and 6 fewer forward rules
-  remain: the facts of goals, e.g. the array invariants as equations or comparisons.
-- Nodes of goals as instance sources at all, or only in the prover (the copies of the goal in `dijkstra`)?
 - The interface of the prover: the printed residual or the theory states.
 - The residual of a failed proof: the simplifier's, or with what the prover derived?
 - Nonlinear arithmetic, which neither superposition nor the simplifier covers.
+- Definitions left closed until their body becomes relevant (Dafny's fuel); for now they are unfolded eagerly.
+
+## Plan: the cheap simplifier (Dec 15, 2026)
+
+The goal is not to close as many goals as possible, but a simplifier that is smooth, quick, and reasonably useful:
+its residual is what a reader looks at. `-seqn` and the package `simplify.seqn` are removed; the cheap simplifier
+replaces the first generation in the package `simplify` behind `-simplify`, whose traversal it keeps (terms
+bottom-up in context, each literal of a clause in the context of the others by halves, `nary`), with the following
+changes. Code of `-prove` and `simplify.seqn` is copied where needed, never shared.
+
+**Rounds at the top.** A round simplifies the whole formula once in a context built from it; rounds repeat until the
+formula does not change (a bound on the rounds as a guard only). Nothing persists across rounds: each round rebuilds
+its contexts, which are persistent values (a context on top of another without copying, dropped by forgetting it),
+so that what a round could not decide is tried again in the next one for free.
+
+**The context**: classes with congruence, the simplex, the solutions of equations of arithmetic, atomic facts and
+other (quantified) facts by lookup, and rewrite rules; instances of a restricted kind (below). No pending instances,
+no watches, no generations beyond one.
+
+**One phase**, no depth, no case splits: the expensive phase and the splits of the first generation are removed,
+they are the business of a prover on top.
+
+**Rules**:
+
+- *global*: the peephole rules of the theories and the definitions of the functions that are not recursive
+  (`Rules(state)`), unfolded eagerly;
+- *axioms*, the quantified assertions of the problem, **as written**: `∀xs. c₁ ∧ … ∧ cₙ ⇒ lhs = rhs` is the rule
+  `lhs → rhs` if all of `cᵢ`, an atom (a comparison included) `lhs → true`, a negated atom `lhs → false`, where
+  `lhs` is an application; axioms are not simplified and stay in the output as they are; an axiom that is no rule
+  is a quantified fact for lookup;
+- *local*, from the quantified facts of the goal in the context: a fact whose conclusion is an atom other than an
+  equation or comparison that binds all its variables is the rule `atom → true` (`→ false` if negated) with its
+  other literals as conditions; it is not used inside its own literal, which the halves ensure (a literal is
+  simplified in the context of the others only).
+
+A quantified fact gives a rule or instances, never both.
+
+**Conditions** are decided by the same simplifier, simplified to `true`, in the order as written; a condition may
+**bind** variables that the left-hand side does not: a condition `l = r` with unbound variables on one side
+simplifies the bound side and matches the other side against the members of its class (which includes evaluation,
+`x = s` binds `x`), an atom with unbound variables matches the atoms that hold in the context; a rule whose
+variables are not bound in this order is no rule. Against cycles, a rule is not tried at a term while its
+conditions at that term are being decided (the guard `active` of `-prove`), instead of a depth.
+
+**The matcher** (rules, binding conditions, triggers): modulo the classes, a variable binds a term or matches its
+class, an application matches the members of the class that apply its function; and modulo arithmetic as in
+`-prove`, at the operators of arithmetic only: sums summand by summand modulo associativity and commutativity, one
+summand that is a variable taking the rest, constants cancelled only within the sign of the term; products factor by
+factor modulo associativity and commutativity; comparisons as the difference of their sides, `<` as `<=` on Int; no
+division (`2*p` does not match `6`).
+
+**Instances**: only of the quantified facts of the goal whose conclusion is an equation or a comparison, e.g. the
+array invariant `∀t. 0 <= t < i ==> a[t] == 6*(t+1)`, which are relations and not oriented: an instance merges two
+classes or adds a bound. Triggers as in the first generation (the least applications that bind all variables, no
+arithmetic or formula), matched at the terms of the goal only, not at terms of instances (one generation by
+construction); the conditions of an instance are decided by the theories of the context at once, an instance whose
+conditions do not hold is dropped, not kept pending (the next round tries again). Nodes of the goal with alternatives
+or nested quantifiers and axioms that are no rules give no instances.
+
+**The order** of the classes (roots), of solutions, and of equations ranks terms by the theory that can still work on
+them, then by size, then by `Order`: literals 0, variables and constants 1, arithmetic without `div`/`mod` 2,
+arithmetic with `div` or `mod` 3, other applications (`select`, `store`, data types, uninterpreted functions) 4; the
+rank of a term is the greatest of its own and its subterms', so that a root contains no other member of its class.
+Arithmetic is fully understood by the theories, `div`/`mod` by literals partly (multiples of the modulus, common
+divisors, bounds of remainders), array reads not at all.
+
+**Terms**: `ite` strict in its test; `div` and `mod` by literals normalized on the polynomial (common divisors,
+multiples of the modulus), not by rules.
+
+**Checks**, a few tasks at a time, 10 s and 2 GB each, without `-split`: `brs1f` with the annotations of `brs1`,
+`eqn3`, `half`, `zero_sum_const4`, `dijkstra`; the measure is the time and the residual, not the number of goals
+closed.
+
+### Implemented (Dec 15, 2026)
+
+As planned, with these refinements, found on the checks:
+
+- **Instances at the atom** (`Context.at`): the forward rules are matched at the terms of each atom in the context
+  of its position, where its antecedents are facts; matched only where a term first occurs (at the top of a round),
+  an instance whose conditions the inner antecedents decide was dropped and never made again (`brs1f`, `a[i$7] = 1`
+  under `i$7 < i$3`). Cost: the terms of the atom times the forward rules, no pending instances.
+- **Read over write as a conditional** (`select-store-ite`, after the rules for an index decided equal or different):
+  `select(store(a, j, v), i)` is `ite(i == j, v, a[i])`, which the clauses take apart into literals, each decided in
+  the context of the others; the case split of the first generation is not needed for `eqn3`.
+- **A disequation with a bound** (`Context.strict`): `t < i` on Int by `t <= i` and `t != i` among the literals.
+- **Bounds of `div` by a literal** for the simplex: `n * (a div n) <= a <= n * (a div n) + n - 1`.
+- **Anchored left-hand sides** (`Rule.anchored`): a comparison is a left-hand side only if a factor of the difference of
+  its sides is an application; `pow4_pos`, `q >= 1 → true if pow4(q)`, matched every comparison (a variable summand
+  takes the rest) and asked `pow4` of each, 14,500 condition evaluations on `dijkstra`.
+- **Bound values are done** (`Simplify.done`): the values bound to the variables of a rule are arguments of the term it
+  matched, simplified already, and its conditions take them as they are; otherwise each nested condition simplifies
+  them again, exponential in the nesting, e.g. the remainders by 2^32 of C, each with the conditions of `mod-range`
+  (87,585 condition evaluations on `dijkstra`, 4,682 after).
+
+Results (0.54.7 plus the changes, 10 s and 2 GB, JVM included):
+
+| task | time | goals left | residual |
+|---|---|---|---|
+| `brs1f` (wrong) | 1.2 s | 1 | 374 characters, the step of the second loop at `i$7 == 0` |
+| `eqn3` | 1.3 s | 0 | |
+| `half` | 1.0 s | 1 | 265 characters, needs a case split on `i mod 2` |
+| `zero_sum_const4` | 1.4 s | 0 | |
+| `dijkstra` | 4.0 s | 1 | 15,956 characters, the cubic invariants modulo 2^32 |
+
+Before: `-seqn` 2.3 s for `brs1f` with `-split`, `dijkstra` killed at 10 s by all three simplifiers.
+
+Observations:
+
+- A literal decided false disappears from its disjunction, which is right, but the cause goes with it: in `brs1f` the
+  bounds of `div` decide `div(N, 2) <= -10` false, and what remains is `i$7 != 0`, the case in which it fails.
+- A ground implication among the antecedents (`0 < i$7 ==> 0 <= sum[0]`) is used by lookup only, not when its premise
+  follows from a disequation and a bound; the residual of `brs1f` keeps `-1 <= sum[0]`.
+- Eager unfolding of definitions defeats axioms as written over the defined function: `pow4_div` is the rule
+  `rem(q, 4) → 0`, but `rem` is unfolded into a conditional over `mod` before it could match.
+- Two bounds that meet are printed as two comparisons (`i$3 <= N$6`, `N$6 <= i$3`), not as an equation.
+
+**Strictness** of the connectives as of `ite`: an inconsistent context, a dead position, decides a formula as true
+and leaves a term as it is, without traversing it; a first half of `nary` that contains the absorbing value (false in
+a conjunction, true in a disjunction) decides the whole, and an antecedent that is false the implication. Same
+residuals and times on the five checks.
+
+**Polarity**: the simplifier carries the polarity of the position, positive in goals and in the conditions of rules,
+flipped by a negation and in the antecedent of an implication, kept by the branches of a conditional that is a formula
+(monotone in them), neutral at every other position (the test of a conditional, the sides of equations, the
+arguments of functions, the values of binding conditions); in an inconsistent context a formula is decided by it,
+false at a negative position, the value that closes the goal. Same residuals on the eleven tasks below.
+
+**Deciding literals**: a literal contradicting the context must be decided. Atoms are members of the classes of true
+and false (a clash of true and false is a conflict), so that the canonical form of an atom decides it and congruence
+covers `P(a)`, `!P(b)`, `a == b`; literals, true, and false are the roots of their classes (rank 0), so an equation
+of two literals is decided by `Simplify.eq` without a special case. `Context.implied` decides literals by the classes
+and the simplex, then by refuting the negation with a light assumption, the theories only (`Context.refutes`); other
+formulas, quantified or of the connectives, by the lookup of an identical fact. Found on the way:
+
+- Refutations closed all registered terms (`Context.close`), linear in the context: `dijkstra` 3.5 s to 8.2 s with
+  1,755 refutations; with use lists (`Context.users`, the registered terms by their subterms, only those with a
+  retired root renormalized) 6.1 s.
+- None of the refutations on `dijkstra`, `brs1f`, `eqn3`, and `rev-2-n-u` decided anything; 90 % were of equations and
+  disequations of arithmetic, where refuting adds only congruence to the simplex (an equation is infeasible in the
+  convex set of the constraints only if the difference of its sides has one sign, which the simplex entails), so they
+  are not refuted: `dijkstra` 3.5 s again.
+- Without the lookup of formulas of the connectives, a disjunction among the antecedents repeated among the
+  succedents (`(or (= (mod q$8 4) 0) (= q$8 1))` in `dijkstra`) stayed open: its parts do not decide it, since the
+  context does not propagate a clause fact (unit propagation over ground clauses is open, as is the ground
+  implication of `brs1f`); the lookup is kept for all formulas that are no literals.
+
+**Against `-prove`**, both without `-split`, 10 s and 2 GB per task, goals left and the size of their text:
+
+| task | `-simplify` | `-prove` |
+|---|---|---|
+| `standard_init6_ground-2` | closed, 1.3 s | 1 (2,070), 5.3 s |
+| `rev-2-n-u` | 1 (737), 1.3 s | 1 (1,097), 4.1 s |
+| `partial_mod_count_limited_1` | 1 (917), 1.5 s | 1 (1,172), 4.4 s |
+| `sumt6` | closed, 1.3 s | closed, 3.4 s |
+| `geo1-ll_unwindbound5` | 1 (1,403), 1.3 s | 1 (658), 4.8 s |
+| `hard2_valuebound20` | 1 (236), 1.3 s | 1 (328), 3.2 s |
+
+`-simplify` is three to four times as fast and leaves less, except on `geo1`, where `-prove` keeps `g1` folded
+(`(= (g1 1 z$11 z$11) 0)`) and `-simplify` unfolds it by its axiom as written into a conditional over `mod`; on
+`hard2`, what is left needs that `p$8` is even, i.e. `pow2_even`, whose `rem` is unfolded before the rule can match.
 
 ## The sequent `Seqn`
 

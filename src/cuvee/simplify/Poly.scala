@@ -160,10 +160,11 @@ object Poly:
           case (left, right) =>
             Reals.le(Poly(ring, left), Poly(ring, right))
 
-  // 0 = poly: decided if the polynomial is constant; solved for the greatest variable or constant (see Order) that is
-  // a monomial of coefficient 1 or -1 and no part of another monomial, e.g. x = 2 * y - 1 for 2 * y - x - 1, which reads
-  // as the value of x and lets the classes write x as that value (see Classes.orient), or else for the greatest such
-  // application, e.g. f(1) = f(0) + 1; otherwise the sides of partition, e.g.
+  // 0 = poly: decided if the polynomial is constant; solved for the greatest factor that is a monomial of coefficient
+  // 1 or -1 and no part of another monomial, by its rank (see Classes.rank) and then by the order of terms (see Order),
+  // e.g. x = 2 * y - 1 for 2 * y - x - 1, which reads as the value of x and lets the classes write x as that value
+  // (see Classes.orient), and a[k] = x + 1 for a[k] - x - 1, rather than x = a[k] - 1, which would carry the read
+  // into arithmetic; otherwise the sides of partition, e.g.
   // 2 * x = 3 * y, whose orientation is not decided here (see Simplify.orient); on Int, divided by the common divisor
   // of the coefficients, false if it does not divide the constant
   def eq(ring: Ring, poly: Poly): Expr =
@@ -194,8 +195,8 @@ object Poly:
         Eq(Poly(ring, left), Poly(ring, right))
 
       case _ =>
-        val atoms = solvable.filter((_, factors) => Classes.rank(factors.head) == 1)
-        val preferred = if atoms.nonEmpty then atoms else solvable
+        val rank = solvable.map((_, factors) => Classes.rank(factors.head)).max
+        val preferred = solvable.filter((_, factors) => Classes.rank(factors.head) == rank)
         val (coeff, factors) = preferred.maxBy(_._2.head)(Order.ordering)
         val rest = (const, monos.filter(_ != (coeff, factors)))
         Eq(factors.head, Poly(ring, scale(rest, -coeff)))

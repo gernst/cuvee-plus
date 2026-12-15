@@ -18,7 +18,10 @@ import scala.math.Ordering.Implicits.seqOrdering
 // outside the simplex contradict each other, checked as each fact is added, except a disequation of terms that a
 // later merge puts into one class (see inconsistent); `scope` are the free variables of the facts, apart from which
 // the variables of a binder are renamed before the context enters it, since it writes its terms there, too;
-// `instances` keep the context closed under the instances of its quantified facts (see instantiate)
+// `rules` are the rewrite rules of its quantified facts (see Rule.local); `instances` are those of its quantified
+// equations and comparisons at the terms of the goal (see instantiate); `users` are the registered terms of the
+// classes by their subterms, themselves included, so that closing after a merge visits only the terms that contain a
+// root that it retired (see close)
 case class Context(
     classes: Classes,
     linear: Simplex[List[Expr]],
@@ -27,12 +30,14 @@ case class Context(
     solutions: Map[Expr, Expr],
     conflict: Boolean,
     scope: Set[Var],
-    instances: Instances
+    rules: Rules,
+    instances: Instances,
+    users: Map[Expr, Set[Expr]] = Map()
 ):
-  // the context in which `phis` hold: their conjuncts are facts, except true, with the instances that they trigger,
-  // and those instances made before whose premises hold now (see instantiate)
+  // the context in which `phis` hold: their conjuncts are facts, except true, with the instances that they trigger
+  // (see instantiate)
   def assume(phis: List[Expr]): Context =
-    admit(phis.flatMap(And.flattenStrong), 0).retry
+    admit(phis.flatMap(And.flattenStrong), 0)
 
   def assume(phi: Expr): Context =
     assume(List(phi))
@@ -48,26 +53,33 @@ case class Context(
   // the context that knows the terms of `phis` without facts about them, e.g. those of a formula simplified in it, at
   // which its quantified facts are instantiated (see instantiate)
   def know(phis: List[Expr]): Context =
-    instantiate(Context.terms(phis), Nil, 0).retry
+    instantiate(Context.terms(phis), Nil, 0)
 
   def know(phi: Expr): Context =
     know(List(phi))
 
-  // facts of a generation, 0 for those of the formula, and for an instance one more than the terms that triggered it,
-  // all of them first, so that the instances that they trigger find the others as premises; closed if they retired
-  // roots
+  // facts of a generation, 0 for those of the formula, 1 for instances, all of them first, so that the instances that
+  // they trigger find the others as premises; closed if they retired roots; a quantified fact gives a rewrite rule
+  // (see Rule.local) or, if its literals are atoms, the forward rules of its instances, never both
   def admit(facts: List[Expr], generation: Int): Context =
     val ctx = facts.foldLeft(this)(_.add(_))
-    val closed =
-      if ctx.classes.retired.length == classes.retired.length
-      then ctx
-      else ctx.close
-    val rules =
+    val closed = ctx.close(ctx.classes.retired.take(ctx.classes.retired.length - classes.retired.length))
+    val locals =
       for
         phi <- facts
+        rule <- Rule.local(phi)
+      yield rule
+    val forwards =
+      for
+        phi <- facts
+        if Rule.local(phi).isEmpty && Context.literals(phi)
         rule <- Forward.from(instances.patterns, phi)
       yield rule
-    closed.instantiate(Context.terms(facts), rules, generation)
+    closed.copy(rules = closed.rules ++ locals).instantiate(Context.terms(facts), forwards, generation)
+
+  // a quantified fact for lookup only, which gives neither rules nor instances, e.g. an axiom that is no rule
+  def axiom(phi: Expr): Context =
+    copy(quantified = quantified + phi)
 
   // a fact, whose free variables enter the scope (see Simplify.once)
   def add(phi: Expr): Context =
@@ -76,8 +88,8 @@ case class Context(
   // the context closed again under the instances of its quantified facts, given the terms and rules that became known
   // in a generation: the rules at the new terms, and the new rules at all known terms, the other triggers of a rule
   // at the known terms, so that each instance is made once, when the last of its terms or its rule becomes known;
-  // terms of the bound trigger no instances; facts that merge classes later do not trigger the rules again, which the
-  // rounds of the simplifier make up for
+  // terms of the bound, 1, trigger no instances, so that only the terms of the goal do; facts that merge classes later
+  // do not trigger the rules again, which the rounds of the simplifier make up for
   def instantiate(terms: List[App], rules: List[Forward], generation: Int): Context =
     if generation >= instances.bound
     then this
@@ -114,19 +126,12 @@ case class Context(
           val made = ctx.instances.made + instance
           ctx.copy(instances = ctx.instances.copy(made = made)).derive(instance, generation_)
 
-  // the instances whose premises did not hold, derived again, once per batch of facts
-  def retry: Context =
-    val pending = instances.pending
-    val ctx = copy(instances = instances.copy(pending = Nil))
-    pending.foldLeft(ctx): (ctx, pair) =>
-      val (instance, generation) = pair
-      ctx.derive(instance, generation)
-
-  // the facts of an instance, decided by lookup, since the context cannot simplify: its conjuncts, the conclusion of
-  // an implication whose premises hold, the other side of an equivalence one side of which holds, the alternative of
-  // a disjunction that the others leave, false if they leave none, the branch of a conditional whose test is decided,
-  // negations moved inwards, written over the roots of the classes, unless they are implied; the instance is pending
-  // otherwise, until a later batch of facts decides it (see retry)
+  // the facts of an instance, decided by the theories, since the context cannot simplify: its conjuncts, the
+  // conclusion of an implication whose premises hold, the other side of an equivalence one side of which holds, the
+  // alternative of a disjunction that the others leave, false if they leave none, the branch of a conditional whose
+  // test is decided, negations moved inwards, written over the roots of the classes, unless they are implied; only
+  // equations and comparisons are facts (ideas/simplify.md, "Plan: the cheap simplifier"); an instance that is not
+  // decided is dropped, the next round of the simplifier tries again
   def derive(phi: Expr, generation: Int): Context =
     phi match
       case And(phis) =>
@@ -170,13 +175,19 @@ case class Context(
       case Not(Imp(ant, suc)) =>
         derive(And(List(ant, Simplify.not(suc))), generation)
 
+      case False =>
+        admit(List(False), generation)
+
       case _ =>
         val phi_ = literal(phi)
-        if implied(phi_) then this else admit(List(phi_), generation)
+        phi_ match
+          case _ if implied(phi_)          => this
+          case Eq(_, _) | Comparison(_)     => admit(List(phi_), generation)
+          case _                           => this
 
-  // an instance that is not decided yet
+  // an instance that is not decided yet is dropped
   def pending(phi: Expr, generation: Int): Context =
-    copy(instances = instances.copy(pending = (phi, generation) :: instances.pending))
+    this
 
   // whether the conjuncts of a formula are implied (see literal)
   def holds(phi: Expr): Boolean =
@@ -216,13 +227,16 @@ case class Context(
         val conflict_ = conflict || classes.equal(left, right) || literals.contains(Eq(left, right))
         copy(literals = literals + phi, conflict = conflict_)
 
+      // an atom is a member of the class of false, so that congruence decides it, e.g. P(a) and !P(b) clash once a == b
       case Not(atom) if Clause.isAtomic(atom) =>
         val conflict_ = conflict || literals.contains(atom)
-        copy(literals = literals + phi, conflict = conflict_)
+        copy(literals = literals + phi, conflict = conflict_).merge(normalize(atom), False)
 
+      // and of the class of true
       case _ if Clause.isAtomic(phi) =>
         val conflict_ = conflict || phi == False || literals.contains(Not(phi))
-        copy(literals = literals + phi, conflict = conflict_)
+        val ctx = copy(literals = literals + phi, conflict = conflict_)
+        if phi == True || phi == False then ctx else ctx.merge(normalize(phi), True)
 
       case _ =>
         copy(quantified = quantified + phi)
@@ -287,37 +301,72 @@ case class Context(
   // the classes of two terms merged, which contradicts the context if their roots are two different literals
   def merge(left: Expr, right: Expr): Context =
     val conflict_ = conflict || clash(classes.find(left), classes.find(right))
-    copy(classes = classes.merge(left, right), conflict = conflict_)
+    copy(classes = classes.merge(left, right), conflict = conflict_).use(left).use(right)
 
-  // the registered terms written over the roots again (see normalize), each merged with what it becomes, until no
-  // term changes, so that the facts are followed transitively, whatever their order, e.g. y = x + 1 and x = 3 give
-  // y the root 4; each merge reduces the number of classes, so this terminates
-  def close: Context =
+  // a registered term indexed by its subterms (see users)
+  def use(expr: Expr): Context =
+    if users.get(expr).exists(_.contains(expr))
+    then this
+    else
+      val users_ =
+        Simplify.subterms(expr).foldLeft(users): (users, sub) =>
+          users + (sub -> (users.getOrElse(sub, Set()) + expr))
+      copy(users = users_)
+
+  // the registered terms that contain a root that merges retired, `fresh`, written over the roots again (see
+  // normalize), each merged with what it becomes, until no term changes, so that the facts are followed transitively,
+  // whatever their order, e.g. y = x + 1 and x = 3 give y the root 4; each merge reduces the number of classes, so
+  // this terminates; the other registered terms are written over the roots already
+  def close(fresh: List[Expr]): Context =
     val changed =
       for
-        expr <- classes.parent.keys.toList
+        expr <- fresh.flatMap(users.getOrElse(_, Set())).distinct
         expr_ = normalize(expr)
         if !classes.equal(expr, expr_)
       yield (expr, expr_)
 
     if changed.isEmpty
     then this
-    else changed.foldLeft(this)((ctx, pair) => ctx.merge(pair._1, pair._2)).close
+    else
+      val ctx = changed.foldLeft(this)((ctx, pair) => ctx.merge(pair._1, pair._2))
+      ctx.close(ctx.classes.retired.take(ctx.classes.retired.length - classes.retired.length))
 
   // whether two classes that are merged have different literals as their roots
   def clash(left: Expr, right: Expr): Boolean =
     (left, right) match
-      case (Lit(_, _), Lit(_, _)) => left != right
-      case _                      => false
+      case (Lit(_, _), Lit(_, _))       => left != right
+      case (True, False) | (False, True) => true
+      case _                            => false
+
+  // the atoms that hold in the context, those among the literals and the members of the class of true, at which the
+  // atoms of conditions with unbound variables match (see Simplify.conditions)
+  def atoms: List[Expr] =
+    val listed =
+      for
+        phi <- literals.toList
+        if Clause.isAtomic(phi)
+      yield phi
+    (listed ++ classes.classOf(True).filter(_ != True)).distinct
 
   // whether `phi` holds in the context, also if the context is inconsistent: an equation of terms of one class, or of
   // arithmetic that the simplex implies in both directions, a comparison that the simplex implies, a disequation of
   // arithmetic that the simplex implies in one direction, another formula by lookup
+  //
+  // a literal is implied exactly if its negation makes the context inconsistent, so that a literal that contradicts the
+  // context is decided (ideas/simplify.md, "Plan: the cheap simplifier"): first by the classes, where a literal, true,
+  // and false are the roots of their classes, and by the simplex, then by refuting the negation (see refutes), except
+  // for equations of arithmetic, where refuting adds nothing to the simplex but congruence: assuming a disequation
+  // conflicts only with the classes, and assuming an equation is infeasible in the convex set of the constraints only if
+  // the difference of its sides has one sign there, which the simplex entails; another formula, quantified or of the
+  // connectives, by the lookup of an identical fact, e.g. a disjunction among the antecedents repeated as a goal
   def implied(phi: Expr): Boolean =
     inconsistent || {
       phi match
         case True =>
           true
+
+        case False =>
+          false
 
         case Eq(left, right) =>
           classes.equal(left, right) || {
@@ -327,7 +376,7 @@ case class Context(
                 && entails(Poly.constraint(ring, right, left, false))
 
               case None =>
-                false
+                refutes(Simplify.not(phi))
           }
 
         case Not(Eq(left, right)) =>
@@ -338,15 +387,67 @@ case class Context(
                 || entails(Poly.constraint(ring, right, left, true))
 
               case None =>
-                false
+                refutes(Eq(left, right))
           }
 
         case Comparison(con) =>
-          entails(con)
+          entails(con) || strict(phi)
+
+        case Not(atom) if Clause.isAtomic(atom) =>
+          classes.equal(atom, False) || refutes(atom)
+
+        case _ if Clause.isAtomic(phi) =>
+          classes.equal(phi, True) || refutes(Not(phi))
 
         case _ =>
-          literals.contains(phi) || quantified.contains(phi)
+          quantified.contains(phi)
     }
+
+  // whether a literal contradicts the context: the context with it as a fact, by the theories only, without rules or
+  // instances, is inconsistent
+  def refutes(phi: Expr): Boolean =
+    Debug.count("simplify refutation")
+    val ctx = add(phi)
+    val closed = ctx.close(ctx.classes.retired.take(ctx.classes.retired.length - classes.retired.length))
+    closed.inconsistent
+
+  // a strict comparison a < b on Int by a <= b and the disequation of a and b among the literals, which the simplex does
+  // not combine with the bounds, e.g. t < i by t <= i and t != i
+  def strict(phi: Expr): Boolean =
+    phi match
+      case Ints.lt(left, right) =>
+        val difference = Poly.normalize(Poly.minus(Poly.from(Ints.ring, right), Poly.from(Ints.ring, left)))
+        entails(Poly.constraint(Ints.ring, left, right, false)) && literals.exists:
+          case Not(Eq(a, b)) if a.typ == Sort.int =>
+            val other = Poly.normalize(Poly.minus(Poly.from(Ints.ring, b), Poly.from(Ints.ring, a)))
+            other == difference || Poly.normalize(Poly.negate(other)) == difference
+          case _ =>
+            false
+
+      case _ =>
+        false
+
+  // the instances of the forward rules at the terms of an atom, in the context of its position, where the facts that
+  // decide their conditions are known (ideas/simplify.md, "Plan: the cheap simplifier"): each instance made again,
+  // also if it was made and dropped where the term occurred before, e.g. at the top of a round, before the antecedents
+  // of the atom were facts
+  def at(atom: Expr): Context =
+    if instances.bound == 0 || instances.rules.isEmpty
+    then this
+    else
+      val found =
+        for
+          term <- Context.terms(List(atom))
+          rule <- instances.rulesOf(term.fun)
+          case (App(fun, _, _, _), position) <- rule.triggers.zipWithIndex
+          if fun == term.fun
+          candidates = instances.candidates(rule.triggers).updated(position, List((term, 0)))
+          found <- Forward.instances(classes, rule, candidates)
+        yield found
+      found.distinct.foldLeft(this): (ctx, pair) =>
+        val (instance, generation) = pair
+        Debug.count("simplify instance at an atom")
+        ctx.derive(instance, generation)
 
   // whether `phi` fails in the context, also if the context is inconsistent
   def denied(phi: Expr): Boolean =
@@ -370,7 +471,12 @@ object Context:
     terms.distinct
 
   val empty =
-    Context(Classes.empty, Simplex.empty, Set(), Set(), Map(), false, Set(), Instances.empty)
+    Context(Classes.empty, Simplex.empty, Set(), Set(), Map(), false, Set(), Rules.empty, Instances.empty)
+
+  // whether a quantified fact is a clause whose literals are atoms, whose instances are decided literal by literal
+  def literals(phi: Expr): Boolean =
+    phi match
+      case Clause(ys, ant, suc) => ys.nonEmpty && (ant ++ suc).forall(Clause.isAtomic)
 
   // the facts of arithmetic on the atoms of a constraint that the simplex does not know, since it takes products and
   // remainders for atoms of their own: 0 <= a mod n <= |n| - 1 for a literal n, and 0 <= x * x, also x <= x * x and
@@ -381,6 +487,18 @@ object Context:
         List(
           Constraint(Linear(Rational(0), Map(factors -> Rational(1))), false),
           Constraint(Linear(Rational(n.abs - 1), Map(factors -> Rational(-1))), false)
+        )
+
+      // n * (a div n) <= a <= n * (a div n) + n - 1 for a literal n > 0, over the monomials of a
+      case factors @ List(Ints.div(arg, Lit(n: BigInt, _))) if n > 0 =>
+        val (const, monos) = Poly.normalize(Poly.from(Ints.ring, arg))
+        val coeffs = monos.map((coeff, fs) => (fs, coeff)).toMap
+        def plus(a: Map[List[Expr], Rational], b: Map[List[Expr], Rational]) =
+          (a.keySet ++ b.keySet).map(k => k -> (a.getOrElse(k, Rational(0)) + b.getOrElse(k, Rational(0)))).toMap.filter(!_._2.isZero)
+        val quotient = Map(factors -> Rational(n))
+        List(
+          Constraint(Linear(const, plus(coeffs, quotient.view.mapValues(-_).toMap)), false),
+          Constraint(Linear(Rational(n - 1) - const, plus(quotient, coeffs.view.mapValues(-_).toMap)), false)
         )
 
       case factors @ List(x, y) if x == y && x.typ == Sort.int =>
