@@ -226,12 +226,24 @@ case class Simplify(config: Config, state: State, rules: Rules, active: Set[(Rul
           case True  => simplify(ctx, left)
           case False => simplify(ctx, right)
           case test_ =>
-            val left_ = simplify(ctx.assume(test_), left)
-            val right_ = simplify(ctx.deny(test_), right)
-            Ite(test_, left_, right_)
+            ite(ctx, test_, left, right)
 
       case _ =>
         neutral.parts(ctx, expr)
+
+  // a conditional whose test is not decided, its branches simplified under the test and its negation; one branch if
+  // the branches agree where the other one applies, e.g. ite(0 < i, i, 0) is i under 0 <= i, since i == 0 where
+  // the test fails, and ite(0 < t, t - 1, -1) is t - 1
+  def ite(ctx: Context, test: Expr, left: Expr, right: Expr): Expr =
+    val yes = ctx.assume(test)
+    val no = ctx.deny(test)
+    val left_ = simplify(yes, left)
+    val right_ = simplify(no, right)
+    if no.implied(Eq(left_, right_))
+    then left_
+    else if yes.implied(Eq(left_, right_))
+    then right_
+    else Ite(test, left_, right_)
 
   // the simplifier at the opposite polarity, and at a neutral one
   def flipped: Simplify =
@@ -313,9 +325,7 @@ case class Simplify(config: Config, state: State, rules: Rules, active: Set[(Rul
           case True  => simplify(ctx, left)
           case False => simplify(ctx, right)
           case test_ =>
-            val left_ = simplify(ctx.assume(test_), left)
-            val right_ = simplify(ctx.deny(test_), right)
-            Ite(test_, left_, right_)
+            ite(ctx, test_, left, right)
 
       // a read of a lambda is its body, simplified again for the value of its variable; reads and writes of arrays are
       // otherwise left to the rules (see Rules.arrays)

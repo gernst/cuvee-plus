@@ -135,11 +135,46 @@ object Clause:
       case True | False | And(_) | Or(_) | Imp(_, _) | Not(_) | Bind(_, _, _) | Let(_, _, _) => false
       case _                                                                                => true
 
-  // a formula whose parts are in normal form as a clause, flattened at the top only, true if it is trivial
+  // a formula whose parts are in normal form as a clause, flattened at the top only, true if it is trivial, factored
+  // (see factor)
   def structure(phi: Expr): Expr =
     flatten(phi.free, Nil, List(phi)) match
       case None                 => True
-      case Some((xs, ant, suc)) => Clause(xs, ant, suc)
+      case Some((xs, ant, suc)) => factor(Clause(xs, ant, suc))
+
+  // the parts common to all conjuncts or disjuncts taken out, as -prove does (prove.Simplify.and): a conjunction of
+  // clauses without bound variables whose disjuncts, the negated antecedents and the succedents, have common members,
+  // (A || B) && (A || C), is A || (B && C), so that each rest is simplified in the context of the others as literals
+  // rather than of an opaque clause, e.g. the conditions of several reads over one write; dually, a clause whose
+  // disjuncts are all conjunctions with common conjuncts, (A && B) || (A && C), is A && (B || C)
+  def factor(phi: Expr): Expr =
+    phi match
+      case And(phis) if phis.length >= 2 =>
+        val parts = phis.map(disjuncts)
+        if parts.forall(_.nonEmpty)
+        then
+          val lists = parts.flatten
+          val common = lists.head.filter(d => lists.tail.forall(_.contains(d)))
+          if common.isEmpty
+          then phi
+          else structure(Or(common :+ And(lists.map(list => Or(list.filterNot(common.contains))))))
+        else phi
+
+      case Clause(Nil, ant, suc) if ant.length + suc.length >= 2 =>
+        val conjuncts = (ant.map(Simplify.not) ++ suc).map(And.flatten)
+        val common = conjuncts.head.filter(c => conjuncts.tail.forall(_.contains(c)))
+        if common.isEmpty || conjuncts.forall(_.length == 1)
+        then phi
+        else structure(And(common :+ Or(conjuncts.map(list => And(list.filterNot(common.contains))))))
+
+      case _ =>
+        phi
+
+  // the disjuncts of a clause without bound variables, none for a quantified one
+  def disjuncts(phi: Expr): Option[List[Expr]] =
+    phi match
+      case Clause(Nil, ant, suc) => Some(ant.map(Simplify.not) ++ suc)
+      case _                     => None
 
   // the conjunction exists xs. ant and not suc that `phi` holds, false if it is trivial
   def goal(bound: Set[Var], phi: Expr): Expr =

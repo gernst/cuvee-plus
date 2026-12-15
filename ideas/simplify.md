@@ -291,6 +291,17 @@ formulas, quantified or of the connectives, by the lookup of an identical fact. 
   context does not propagate a clause fact (unit propagation over ground clauses is open, as is the ground
   implication of `brs1f`); the lookup is kept for all formulas that are no literals.
 
+**Factoring and conditionals whose branches agree** (`Clause.factor`, `Simplify.ite`): conjunctions of clauses
+without bound variables with common disjuncts, `(A || B) && (A || C)`, are `A || (B && C)`, and dually, as in
+`-prove` (`prove.Simplify.and`), so that each rest is simplified in the context of the others as literals; a
+conditional whose test is not decided is one branch if the branches agree where the other applies, e.g.
+`ite(0 < i, i, 0)` is `i` under `0 <= i`. Factoring changed none of the eleven residuals; the collapse took
+`partial_mod_count_limited_1` from 917 to 702 characters, the residual now reads like the program
+(`ite(tmp$15 <= i$14, k$13 == tmp$15, k$13 == i$14)`). Most of what remains there follows from that fact by unit
+propagation over its two clauses (under `k$13 < tmp$15`, `k$13 == tmp$15` is denied, so `!(tmp$15 <= i$14)`, so
+`k$13 == i$14`); unit propagation over ground clauses and conditionals among the facts is open, to be discussed for
+its cost.
+
 **Against `-prove`**, both without `-split`, 10 s and 2 GB per task, goals left and the size of their text:
 
 | task | `-simplify` | `-prove` |
