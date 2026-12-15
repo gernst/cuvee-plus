@@ -1,6 +1,7 @@
 # A new simplifier: sequents whose theory states persist, so that costly steps are not repeated
 
-Status (Dec 14, 2026): two generations on the branch `simplify`.
+Status (Dec 15, 2026): two generations on the branch `simplify`; decided to build a third, cheap simplifier from the
+designs of `-simplify` and `-prove`, with a prover on top (see "Decisions (Dec 15, 2026)").
 
 - **First generation** (package `simplify`, `-simplify`, tag `simplify-closure`): formulas in clause normal form,
   rebuilt contexts in every round, peephole rules as rewrite rules modulo the classes, a cheap and an expensive
@@ -50,6 +51,102 @@ classes, case splits, side conditions) pay, since they are not repeated.
   the price of the structure; the first generation takes 0.1 s.
 - **Subterms stop at binders**: the triggers of a node must be found in its body without its binder, or comparisons
   become its triggers.
+
+## Decisions (Dec 15, 2026)
+
+The purpose: narrow down verification conditions that are not fully correct to a readable residual, fast, always, by
+design and not by limits.
+
+### Measurements (0.54.6, 10 s and 2 GB per task, one task at a time)
+
+On the 20 ACSL tasks of the sample, all correct, so every residual goal is incompleteness; goals closed of the goals
+of `-vcgen -split`:
+
+| | tasks closed | goals left on the tasks that finished | time per task | killed |
+|---|---|---|---|---|
+| `-split -prove` | 6 of 20 | 52 on 16 | 0.9–9.5 s | 4 (`partial_mod_count`, `sumt6`, `lcm1`, `dijkstra`) |
+| `-split -simplify` | 13 of 20 | 28 on 19 | 1.2–8.1 s | 1 (`dijkstra`) |
+| `-split -seqn` | 15 of 20 | 24 on 19 | 0.9–2.7 s, `partial_mod_count` 6.5 s | 1 (`dijkstra`) |
+
+About 0.9 s of each time is the start of the JVM. `-prove` lacks single instances of quantified array invariants
+(`forall t. 0 <= t < N ==> a[t] == 1` at a given `t`), on which the array tasks depend; the nonlinear tasks (`lcm1`,
+`geo1`, `hard2`, `lcm2`) are about equal under all three, they need nonlinear reasoning, not structure.
+
+**A wrong VC**: `brs1f.c` (array-fpi, expected false) with the annotations of its true twin `brs1.c` transplanted
+(only change `sum[0] = N/2 + 10;` instead of `sum[0] = 0;`): `-split -seqn` (2.3 s) leaves two goals, the error as the
+literal `(<= (div N$6 2) (- 10))` and the valid `(<= (- 10) (div N$6 2))` under `0 < N$6`; `-split -prove` (5.9 s)
+leaves seven, five valid ones that need one instance of a quantified premise, and the error as `(not (and ... (< 0
+N$6)))`: the conclusion was decided false, the premises remain, what fails is gone.
+
+**`dijkstra`** (`nla-digbench-scaling/dijkstra-u_valuebound100`, without `-split`): `-prove` spends its time in
+polynomial normalization (409,379, of which 373,091 in the classes, in its first round); `-simplify` finishes the
+main goal in 4.9 s, open; `-seqn` does not finish in 10 s. Stack samples of `-seqn`: every one in instance work,
+`Instances.retry` from `Theories.assume`, deciding literals of pending instances by checks of the simplex, and
+`Instances.made`, hashing nested sequents. Causes:
+
+- every `ite` in a term opened both branches as contexts, also with a decided test (`quot` of the C prelude is an
+  `ite` on the sign); fixed: `ite` is strict in its test (`Simplifier.once`), retries 1,029 to 253, still not finished;
+- `Theories.assume` matches and retries eagerly, but only `settle` consumes the instances, which frames call and
+  the contexts of branches and conditions do not: their instance work is thrown away;
+- the axioms of `Pow4` give no rules: `pow4_times` and `pow4_quarter` (conclusions that do not bind all variables)
+  are neither rules nor forward rules, `pow4_pos` and `pow4_div` (a comparison and an arithmetic equation) are forward
+  rules with the trigger `pow4(q)`; the node of the goal for the first loop (which assigns only `q`) has the literal
+  `pow4(q)` binding all its variables, so the rest of the goal is a forward rule, whose instances are copies of the
+  goal with its cubic invariants, pending and retried.
+
+### The design of the cheap simplifier
+
+Built from the designs of `-simplify` and `-prove`, not from the frames of `-seqn`:
+
+1. **The simplifier is the cheap round only**; no instances by generations, no case splits, no depth. A **prover on
+   top** of it does the search (instances, case splits, superposition or saturation), with the simplifier in the role
+   of forward simplification (Vampire, E).
+2. **Conditions of rules are decided by the same cheap simplifier**, not by lookup; a guard against cycles (the same
+   rule at the same term while its condition is open) instead of a depth.
+3. **Rules from axioms and definitions are oriented exactly as written**; rules picked up from goals are not bound to
+   that.
+4. **A quantified fact is a rewrite rule or a forward rule, never both** (today an atom is both, which lets an
+   instance justify the node it came from).
+5. **Conditions may bind variables**, in the order as written: a condition `l = r` simplifies its bound side and
+   matches the other against its class, which includes evaluation (`x = s` binds `x`); both sides with unbound
+   variables is no valid mode. With this, `pow4_times` is the rule `pow4(d) → true if d == 4*q, pow4(q)`.
+6. **One matcher** for rules, binding conditions and triggers: modulo the classes and modulo arithmetic as in
+   `-prove` (sums and products modulo associativity and commutativity, constants cancelled within the sign of the
+   term, the neutral 1, comparisons by difference and `<`/`<=` on Int), no division (`2*p` does not match `6`), only
+   at the operators of arithmetic. Then `pow4_pos` and `pow4_div` are rules, too.
+7. **`ite` is strict in its test** (done in `-seqn`).
+8. **Persistence**: persistent data structures (a context on top of another without copying, dropped by forgetting
+   it) are kept, every branch and condition is such a context. State across rounds (frames kept, use lists, watches,
+   pending instances) is dropped: the costly steps it was to save leave the simplifier, nodes were simplified again in
+   every round anyway, and no measurement shows a payoff (`max-Impl` 2.35–3.9 s against 0.1 s of the first
+   generation, with different outputs; reuse of contexts saved 5–15 % on Dec 9). The simplifier is a function,
+   sequent in, residual out; persistent state (clause sets, indices) belongs to the prover. No ablation was made;
+   whether rounds rebuilt from scratch stay cheap on deep nesting (`max-Impl`) is to be watched.
+
+What made `-seqn` expensive on `dijkstra` were the instances; whether they dominate in general, or the frames and
+printing per round, was not profiled (`max-Impl`, `partial_mod_count`).
+
+### Benchmarks
+
+- **The ACSL sample** (20 correct tasks): completeness and speed, a baseline.
+- **Twins**: 230 tasks expected false in `benchmarks/acsl` whose code differs from an annotated true task of the same
+  folder by at most 8 lines (the file name in `reach_error` is 2 of them); the annotations of the true task
+  transplanted into the false program (a script that aligns the code lines and keeps the annotations before the line
+  they precede; all 230 reproduce the code of the false task exactly). Wrong VCs with a known cause: a simplifier
+  must not close one (soundness), should leave few valid goals, and its residual should mention the mutated term.
+  Which of them are wrong, not unknown, was not checked.
+- **Weakened annotations** of the true tasks (an invariant dropped, a bound weakened, by the tables of the
+  generator): the residual should be the missing inductive fact.
+- **Scaling**: `dijkstra` (256 goals with `-split`), `max-Impl`.
+
+### Open
+
+- Instances in the simplifier: none, or one generation at the terms of the goal? With 5 and 6 fewer forward rules
+  remain: the facts of goals, e.g. the array invariants as equations or comparisons.
+- Nodes of goals as instance sources at all, or only in the prover (the copies of the goal in `dijkstra`)?
+- The interface of the prover: the printed residual or the theory states.
+- The residual of a failed proof: the simplifier's, or with what the prover derived?
+- Nonlinear arithmetic, which neither superposition nor the simplifier covers.
 
 ## The sequent `Seqn`
 

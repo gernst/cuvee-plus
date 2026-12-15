@@ -39,7 +39,9 @@ analyses behind its items. Files marked as history record what was tried and not
   `simplify.seqn`): sequents in refutation form (`Seqn`), each fact in the context of the others by halves, layers as
   persistent snapshots reused across rounds, theories with deltas (classes, a new simplex, forwarding), rewriting into
   the classes, instantiation after resolution (productive instances, literal triggers, set of support), the canonical
-  summary as output, related work, and the steps.
+  summary as output, related work, and the steps; the decisions of Dec 15, 2026: a third, cheap simplifier from the
+  designs of `-simplify` and `-prove` with a prover on top, rules as written with conditions that bind variables,
+  no state across rounds, measurements against `-prove`, and benchmarks of wrong VCs (twins).
 - [patterns.md](patterns.md): `-prove` on the SMT scripts of Dafny and Boogie with their prelude as it is, whose
   `:pattern`s are rules and forward lemmas (implemented): the classification of the prelude of an example, its
   effect, and the open points (queries as the whole stack, forward lemmas in refutations, map axioms, `Lit` and fuel,

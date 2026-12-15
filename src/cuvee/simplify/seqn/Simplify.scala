@@ -391,11 +391,16 @@ case class Simplifier(config: Config, state: State, depth: Int, instantiate: Boo
         val right_ = solve(theories, simplify(theories, right))
         mod(left_, right_)
 
+      // strict in the test: a decided test selects its branch, the other is not simplified, since its context is
+      // inconsistent and would cost a full assumption (instances, their retries) for nothing
       case Ite(test, left, right) =>
-        val test_ = simplify(theories, test)
-        val left_ = simplify(theories.assume(test_), left)
-        val right_ = simplify(theories.deny(test_), right)
-        Ite(test_, left_, right_)
+        simplify(theories, test) match
+          case True  => simplify(theories, left)
+          case False => simplify(theories, right)
+          case test_ =>
+            val left_ = simplify(theories.assume(test_), left)
+            val right_ = simplify(theories.deny(test_), right)
+            Ite(test_, left_, right_)
 
       // a read of a lambda is its body, simplified again for the value of its variable; reads and writes of arrays are
       // otherwise left to the rules (see cuvee.simplify.Rules.arrays)
