@@ -214,8 +214,9 @@ case class Context(
           case Some(ring) =>
             val lower = Poly.constraint(ring, left, right, false)
             val upper = Poly.constraint(ring, right, left, false)
-            val solutions_ = solutions ++ Context.solution(left_, right_) ++ Context.solution(right_, left_)
-            ctx.copy(linear = constrain(List(lower, upper)), solutions = solutions_)
+            // the simplex and the solutions of the merged context, which merge extends (see moved, linked)
+            val solutions_ = ctx.solutions ++ Context.solution(left_, right_) ++ Context.solution(right_, left_)
+            ctx.copy(linear = ctx.constrain(List(lower, upper)), solutions = solutions_)
 
           case None =>
             ctx
@@ -300,8 +301,69 @@ case class Context(
 
   // the classes of two terms merged, which contradicts the context if their roots are two different literals
   def merge(left: Expr, right: Expr): Context =
-    val conflict_ = conflict || clash(classes.find(left), classes.find(right))
-    copy(classes = classes.merge(left, right), conflict = conflict_).use(left).use(right)
+    val a = classes.find(left)
+    val b = classes.find(right)
+    val conflict_ = conflict || clash(a, b)
+    val classes_ = classes.merge(left, right)
+    val ctx = copy(classes = classes_, conflict = conflict_).use(left).use(right)
+    val root = classes_.find(left)
+    if a == b
+    then ctx
+    else
+      val child = if root == a then b else a
+      ctx.moved(child, root).linked(child, root)
+
+  // the solution of a variable whose class a merge put below another root, moved to that root, unless it has one or
+  // the factors of the solution are not less than it (see Context.solution), since solution looks up the root
+  def moved(child: Expr, root: Expr): Context =
+    (solutions.get(child), solutions.get(root)) match
+      case (Some(t), None) =>
+        Context.solution(root, t) match
+          case Some(pair) =>
+            Debug.count("simplify solution moved")
+            copy(solutions = solutions + pair)
+          case None =>
+            this
+      case _ =>
+        this
+
+  // the monomials of the simplex with a factor that a merge put below another root, linked to the monomials with that
+  // root instead, so that the simplex follows the classes into products, e.g. x * y == x' * y once x == x', and
+  // x * y == 3 * y once x == 3, by which products with a factor of fixed value become linear, as Z3 linearizes them;
+  // only roots that are no polynomials, which would have to be multiplied out
+  def linked(child: Expr, root: Expr): Context =
+    Ring(child.typ) match
+      case Some(ring) if !root.isArith =>
+        val monos =
+          for
+            factors <- linear.atoms.keys.toList
+            if factors.length > 1 && factors.contains(child)
+          yield factors
+        if monos.isEmpty
+        then this
+        else
+          Debug.count("simplify monomials linked", monos.length)
+          val cons =
+            for
+              factors <- monos
+              k = factors.count(_ == child)
+              rest = factors.filterNot(_ == child)
+              eq <- root match
+                case Lit(value, _) =>
+                  val c = Poly.rational(value)
+                  val coeff = (1 to k).foldLeft(Rational(1))((r, _) => r * c)
+                  if rest.isEmpty
+                  then List(Linear(-coeff, Map(factors -> Rational(1))))
+                  else List(Linear(Rational(0), Map(factors -> Rational(1), rest -> -coeff)))
+                case _ =>
+                  val factors_ = (rest ++ List.fill(k)(root)).sorted
+                  List(Linear(Rational(0), Map(factors -> Rational(1), factors_ -> Rational(-1))))
+              con <- List(Constraint(eq, false), Constraint(-eq, false))
+            yield con
+          copy(linear = constrain(cons))
+
+      case _ =>
+        this
 
   // a registered term indexed by its subterms (see users)
   def use(expr: Expr): Context =
@@ -426,14 +488,15 @@ case class Context(
     closed.inconsistent
 
   // a strict comparison a < b on Int by a <= b and the disequation of a and b among the literals, which the simplex does
-  // not combine with the bounds, e.g. t < i by t <= i and t != i
+  // not combine with the bounds, e.g. t < i by t <= i and t != i; the disequations written over the current roots,
+  // since they keep the form they had when assumed
   def strict(phi: Expr): Boolean =
     phi match
       case Ints.lt(left, right) =>
         val difference = Poly.normalize(Poly.minus(Poly.from(Ints.ring, right), Poly.from(Ints.ring, left)))
         entails(Poly.constraint(Ints.ring, left, right, false)) && literals.exists:
           case Not(Eq(a, b)) if a.typ == Sort.int =>
-            val other = Poly.normalize(Poly.minus(Poly.from(Ints.ring, b), Poly.from(Ints.ring, a)))
+            val other = Poly.normalize(Poly.minus(Poly.from(Ints.ring, normalize(b)), Poly.from(Ints.ring, normalize(a))))
             other == difference || Poly.normalize(Poly.negate(other)) == difference
           case _ =>
             false

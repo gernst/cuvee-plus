@@ -314,6 +314,32 @@ below the names, it shares 137 to 1,735 equations and saves two rounds of ten: n
 to 2.7 s, n = 200 17.4 s to 7.5 s; the rounds without it are also slower each, since literals about the merged reads
 stay open until a later round writes the facts over the roots. The eleven ACSL tasks are unchanged.
 
+**What the context does not renormalize** (Dec 15, 2026): only the classes are kept current (closed with use lists),
+the other parts keep the form they had when assumed. Closed since, each proportional to a merge:
+
+- *Solutions moved* (`Context.moved`): a solution of a variable that a merge puts below another root moves to that
+  root (looked up by the root), if the root has none and the solution's factors are less than it. Fired once, on a
+  case made for it, with the same result as without.
+- *Monomials linked* (`Context.linked`): the monomials of the simplex with a factor that a merge retires are linked to
+  those with the new root, `x * y == x' * y`, and with a literal root `x * y == 3 * y`, so that products with a fixed
+  factor become linear, as Z3 linearizes them. Generated goals (products with bounds, their factors merged by a chain or
+  fixed in a nested clause): 10 rounds to 8, n = 200 15.4 s to 5.9 s and 2.1 s to 1.8 s; does not fire on the ACSL
+  tasks.
+- *Disequations in `strict`* are written over the current roots where they are checked: a nested `t < i` under
+  `t <= j`, `t != j`, `i == j` closes in one round instead of two.
+- *A bug on the way*: an assumed equation of arithmetic replaced the simplex and the solutions of the merged context by
+  those of the context before the merge (`include` called `constrain` on itself), so that what a merge added to them
+  was lost; linking showed no effect until it was fixed.
+
+Tried and removed: *implied equalities* (Z3's equalities from bounds): after a constraint, the atoms of it and those
+sharing a constraint with it, at their value in the current assignment, confirmed by two simplex checks, merged into
+the classes. On the ACSL tasks 362 to 2,580 candidates checked and no equality found; on a generated chain
+`x_0 <= ... <= x_{n-1} <= 5`, `5 <= x_0` with `f(x_k) == f(5)` to prove, it found 4 equalities of n (one step of the
+chain per constraint) and cost up to 70 % (n = 100 4.0 s to 6.7 s). A worklist along found equalities is open.
+
+Still kept as assumed: quantified facts and clause facts (lookup of identical facts), terms substituted from solutions
+until the next round.
+
 **Against `-prove`**, both without `-split`, 10 s and 2 GB per task, goals left and the size of their text:
 
 | task | `-simplify` | `-prove` |
