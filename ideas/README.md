@@ -44,7 +44,9 @@ analyses behind its items. Files marked as history record what was tried and not
   the current one: steps as transformations of the residual (case splits at the scope of their variables, instances,
   unfolding, counterexamples), splits accepted if all cases close or all but one (whose guard becomes a fact), each
   case by the full simplifier as in ACL2, or alternatively a search like DPLL (lookahead, failed decisions as facts,
-  the dilemma rule), forwarding split between the simplifier (database `{:fw}`) and the prover (prelude
+  the dilemma rule) or a ground prover with persistent state fed by the structured facts (instances with their path
+  conditions and case distinctions as ground clauses), where resolution has a place (instances where triggers fail,
+  presenting the residual, learning), forwarding split between the simplifier (database `{:fw}`) and the prover (prelude
   `:pattern`s, generations), the staging of TEQ support, and findings from the work on `-simplify`.
 - [patterns.md](patterns.md): `-prove` on the SMT scripts of Dafny and Boogie with their prelude as it is, whose
   `:pattern`s are rules and forward lemmas (implemented): the classification of the prelude of an example, its

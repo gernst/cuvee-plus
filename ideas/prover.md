@@ -16,8 +16,17 @@ The current `-prove` mixes the cheap simplifier with expensive steps ([doc/prove
 | polarity, factoring | views and combinator contexts, memoized |
 
 The new variant keeps them apart: the simplifier is a function, formula in, residual out, with persistent contexts
-and no state across rounds; the prover searches over steps, each of which turns the residual into an equivalent
-formula (or adds a consequence of a fact in scope as an antecedent), which the simplifier then simplifies.
+and no state across rounds. For the prover there are three designs:
+
+1. **Steps on the residual** (below, "The steps" to "Case splits"): each step turns the residual into an equivalent
+   formula (or adds a consequence of a fact in scope as an antecedent), which the simplifier then simplifies; a
+   waterfall with acceptance, as in ACL2.
+2. **A search like DPLL on the residual** ("Alternative: a search like DPLL"): the same steps as decisions, with
+   backtracking.
+3. **A ground prover fed by the structured facts** ("Alternative: a ground prover"): the structure of the residual
+   generates ground clauses (instances of quantified facts, case distinctions), which a prover with persistent state
+   decides by the theories, without contextual simplification; the simplifier prepares the structure and presents
+   the result.
 
 ## The steps
 
@@ -106,6 +115,96 @@ Instead of the waterfall above, the search as DPLL with chronological backtracki
   An experiment.
 
 Budget as above, a number of simplifications rather than a depth.
+
+## Alternative: a ground prover fed by the structured facts
+
+The prover works on ground clauses only, with all decision procedures, by the infrastructure of the simplifier
+(`Classes` with use lists, the simplex, `Poly`, `Matching` modulo the classes and arithmetic, `Rules`, persistent
+contexts as the trail), but without contextual simplification; it keeps state along a branch.
+
+**Why state pays here**: in the simplifier, state across rounds did not pay (`-seqn`): contexts are many and short
+(halves, branches, conditions, 888 frames on `max-Impl`), and each was simplified again anyway. A ground prover has
+one long-lived context per branch, where use lists, watches, and incremental matching pay, as in SMT solvers. This
+is decision 8 of simplify.md: persistent state (clause sets, indices) belongs to the prover.
+
+**The structured facts generate ground clauses**; the prover decides them:
+
+- **Case distinctions from the ground structure**: a ground clause fact is a disjunction to decide, a test of an
+  `ite` the atom of a split, a disjunction among the antecedents a clause, and the sources of `Prove.cases` (guards of
+  updates, `x % m`, the interval) atoms to decide. The structure says which atoms are worth deciding.
+- **Instances of quantified nodes, with their path**: a node `∀x. A₁ ∧ … ⇒ B` under the antecedents P₁ … Pₖ of its
+  position gives at a term t the ground clause `¬P₁ ∨ … ∨ ¬Pₖ ∨ ¬A₁σ ∨ … ∨ Bσ` (σ: x ↦ t). The path condition stays
+  as literals of the clause, so the instance is sound wherever it is used, without contexts.
+- **The two meet**: the instance of a node with several literals or nested quantifiers is a structured fact again,
+  whose clauses are new case distinctions; instantiation produces what DPLL decides. Nesting becomes generations of
+  instances, not nested contexts.
+- **Triggers and relevance**: triggers are matched at the ground terms known to the prover (a set of support); a node
+  is taken apart only when one of its literals or a trigger becomes relevant on the branch (relevancy propagation as
+  in z3), so that the clauses do not explode up front.
+
+**The loop**, on the negated goal, Skolemized (ground literals and clauses directly, quantified facts and axioms as
+sources of instances and rules): propagate (the theories, unit propagation over the ground clauses with watches),
+instantiate (matching at the known terms), apply rules, backtrack on a conflict, decide, within a budget.
+
+- **Unit propagation becomes cheap**: the objection that a literal has no event when it changes value (contexts are
+  many) does not hold in one long-lived context, whose `assume` reports the watched atoms it decided.
+- **Rules as ground equations**: an instance `l = r` of a rule is added to the classes, undecided conditions as a
+  clause `¬c ∨ l = r`. Both forms of a term are kept, unlike in the simplifier, which rewrites it away ("rewriting
+  destroys terms that later steps need": `LitInt`, fuel; `g1` folded and unfolded side by side). A step towards an
+  e-graph, not saturation: rules fire at registered terms only.
+- **Integers**: the simplex is rational; completeness on Int needs branches on fractional values or cuts, as
+  decisions.
+- **Learning** is welcome, but later: without explanations of the theories the backtracking is chronological; proof
+  forests of the classes and Farkas coefficients of the simplex would give conflict clauses (see "Resolution").
+
+**The roles**: the simplifier prepares the structure (the residual, its positions, the path conditions) and presents
+the result; the prover sees ground clauses and the theories only. A failed proof leaves an open branch, not a
+residual, so the residual is the simplifier's: simplify, prove, and on failure simplify again with what the prover
+derived at level 0 (failed decisions, unit instances) as antecedents. The open branch is a scenario for wrong VCs,
+which `Eval.counterexample` may confirm.
+
+**Costs and doubts**:
+
+- It approaches a small SMT solver, so its value must be what z3 lacks: the conditional rules of the database with
+  binders and higher-order patterns (TEQ), polymorphism without monomorphization, rules as written (`pow4_times`,
+  `rem`). For plain verification conditions, z3 after the cheap simplifier is hard to beat.
+- TEQ: traces, maps, and `invs` are ground terms with inner binders, opaque in the classes and matched by the matcher
+  of `-prove` with binders; but views and the bodies of combinators simplified under their invariants are contextual
+  simplification, which this design leaves out: they become rules or stay in the simplifier.
+
+| | steps on the residual (waterfall, DPLL) | ground prover |
+|---|---|---|
+| state | none, the simplifier as a function | persistent along a branch |
+| cost per step | a simplification of a subformula | an `assume`, incremental |
+| residual | the formula itself | the simplifier's, strengthened by facts of level 0 |
+| views and combinators of TEQ | in the simplifier | outside, as rules or a pass of the simplifier |
+| closeness to z3 | far | near |
+
+The ground prover is the better engine, the steps on the residual give the better residuals; they combine: the
+ground prover refutes, the simplifier presents.
+
+## Resolution
+
+Where resolution has a place, and where not:
+
+- **Not as an engine of its own on ground clauses**: DPLL is tree resolution, CDCL general resolution with learning
+  (conflict analysis resolves over the reasons of a conflict). With learning, resolution comes guided by conflicts,
+  not by saturation; a saturating resolver next to it would duplicate the search.
+- **Not as superposition on the quantified facts** (Vampire, E): the classes and the rules cover the equational part
+  on the ground side; saturating quantified facts against each other blows up on verification conditions (preludes,
+  matching loops) and gives up the property that everything derived concerns the terms of the problem.
+- **Instances where triggers fail**: Inst-Gen (Korovin) and the literal triggers of simplify.md find instances by
+  unifying a literal of a quantified fact with a complementary ground literal, not by matching a term: axioms without
+  a usable trigger whose variables only literals bind (`pow2_double`, `∀p d. pow2(p) ∧ d = 2·p ⇒ pow2(d)`).
+  Unit-resulting resolution between quantified facts and ground facts: instances driven by facts, not by terms.
+- **Presenting the residual**, by the steps of SAT preprocessing (SatELite) that only shrink: self-subsuming
+  resolution (`(A ∨ X) ∧ (¬A ∨ X ∨ Y)` to `(A ∨ X) ∧ (X ∨ Y)`, the resolvent replacing the clause it subsumes),
+  subsumption of clauses (the ground form of the subsumption of quantified facts proposed below), and the bounded
+  elimination of an atom that occurs in few clauses (`(¬A ∨ X) ∧ (A ∨ Y)` to `X ∨ Y` where A occurs nowhere else),
+  the shape that factoring missed; it removes auxiliary atoms of cases from the output. Cheap, local, never larger:
+  they belong to the simplifier or its last pass rather than to the prover.
+- **Learning, later**: conflict analysis as resolution over reasons, once the theories explain (proof forests,
+  Farkas coefficients).
 
 ## Forwarding
 
@@ -204,7 +303,11 @@ definitions of SV-COMP.
 ## Open
 
 - Staging of TEQ, (a) or (b).
-- The search: the waterfall with acceptance, or the search like DPLL.
+- The design: steps on the residual (the waterfall with acceptance, or the search like DPLL), or the ground prover
+  fed by the structured facts, with the simplifier presenting its result.
+- For the ground prover: how the contextual parts of TEQ (views, bodies of combinators) fit; explanations of the
+  theories for learning; whether a prover this close to z3 is worth building, against closing the gaps (rules, TEQ)
+  in front of z3.
 - The name of the flag and the package.
 - Whether the simplifier stops unfolding definitions that are not `:rw`, leaving unfolding to the prover (fixes
   `hard2`, `geo1`; may cost goals the simplifier closes now).
