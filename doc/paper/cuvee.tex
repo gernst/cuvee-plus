@@ -9,6 +9,7 @@
 \usepackage{booktabs}
 \usepackage{graphicx}
 \usepackage{listings}
+\usepackage{mathtools}
 \usepackage{proof}
 \usepackage{tikz}
 \usepackage{xcolor}
@@ -36,8 +37,17 @@
 \newcommand{\lemeq}{\mathrel{\overset{\text{\tiny lemma}}{=}}}
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 
+\newcommand{\ASSUME}{\code{assume}}
+\newcommand{\ASSERT}{\code{assert}}
+\newcommand{\IF}{\code{if}}
+\newcommand{\THEN}{\code{then}}
+\newcommand{\ELSE}{\code{else}}
+\newcommand{\WHILE}{\code{while}}
+\newcommand{\DO}{\code{do}}
+
 \newcommand{\foldl}{\code{foldl}}
 \newcommand{\all}{\code{all}}
+\newcommand{\map}{\code{map}}
 \newcommand{\scanl}{\code{scanl}}
 \newcommand{\counter}{\code{counter}}
 \newcommand{\last}{\code{last}}
@@ -50,11 +60,18 @@
 \newcommand{\wpre}[2]{\code{wp}(#1,\,#2)}
 \newcommand{\safe}[2]{\code{safe}(#1,\,#2)}
 
-\newcommand{\vx}{\overline x}
-\newcommand{\vy}{\overline y}
-\newcommand{\X}{\bm X}
-\newcommand{\Y}{\bm Y}
-\newcommand{\Z}{\bm Z}
+\newcommand{\TEQ}{\mathrm{TEQ}}
+
+\newcommand{\vx}{\overline{x}}
+\newcommand{\vy}{\overline{y}}
+\newcommand{\vz}{\overline{z}}
+
+\newcommand{\K}{\bm{K}}
+\newcommand{\I}{\bm{I}}
+
+\newcommand{\X}{\bm{X}}
+\newcommand{\Y}{\bm{Y}}
+\newcommand{\Z}{\bm{Z}}
 
 \newcommand{\eqlemma}{\mathrel{\stackrel{\text{\tiny lemma}}{=}}}
 
@@ -84,16 +101,14 @@
 In SV-COMP, \Cuvee relies on a complete-by-construction and modular encoding of loops, called \acp{TEQ}.
 This shifts the focus entirely away from the \emph{inference} of invariants
 towards the \emph{derivation} of facts from that encoding.
-That second step is automated by lookup in a database of program fragments and their properties,
+In \Cuvee, this is automated by lookup in a database of program fragments and their properties,
 which covers not only typical acceleration rules (counters, array updates),
 but also aspects that are challenging or beyond current approaches to automation.
 As a consequence, in SV-COMP 2027,
 \Cuvee verifies 226 correct tasks in the \code{Array} sub-category of \code{ReachSafety},
 in comparison to the second best Symbiotic, which verifies 62 correct tasks.
-In this paper, we not only discuss the design of this approach in \Cuvee,
-but more importantly,
-we explain the role of the approach and interpret the results of this rather skewed comparison
-in the overall landscape of automated verification.
+We briefly present the approach, discuss its strengths and limitations,
+and interpret its role and its result against in relation to more traditional approaches.
 
 \textbf{Website:} \url{https://github.com/gernst/cuvee-plus}
 \end{abstract}
@@ -101,94 +116,65 @@ in the overall landscape of automated verification.
 
 \section{Verification Approach}
 
-Traditionally, software verification in Floyd/Hoare logic emphasizes the inference of invariants
-as the main challenge and obstacle to automation.
-However, though widely accepted among the verification community,
-the rationale is more complicated:
-A~loop's fixpoint semantics is its own strongest invariant
-but to avoid reasoning over such fixpoints explicitly,
-invariants serve as a surrogate model of the computation
-that can be expressed in simpler mathematical theories.
-Therefore, invariant inference is ``only'' a proxy problem
+The challenge of invariant inference is to find loop summaries that on one hand
+are faithful to the loop's computation and on the other hand ensure absense of errors.
+There existis a strongest invariant that solves the first part exactly (from relative completeness),
+but stating this invariant requires transitive closure, recursion, of fixpoints in the mathematical language,
+which entails the need for explicit induction.
+To avoid that, state-of-the-art invariant inference methods work in weaker theories
+that are easier to reason about, for example quantifier free linear arithmetic with uninterpreted functions.
+Verification tasks involving unbounded arrary loops and aggregation are hard to tackle,
+since the required invariants often simply cannot be expressed in the first place.
 
-To illustrate, for precondition~$P$, a loop $\code{while}\ t\ \code{do}\ c$
-has the trivial invariant~$I^n$, premise~$\circled{1}$,
-that is the transition relation of an arbitrary number of iterations of the loop body,
-for all~$n \in \mathbb{N}$.
-The residual proof obligations~$\circled{2}$ and~$\circled{3}$
-establish safety of a single iteration and the postcondition, respectively.
-%
+\Cuvee instead embraces expressiveness.
+A loop~$\WHILE\ t\ \DO\ c$ is summarized exactly as \acl{TEQ}~$\TEQ(t,c)$
+that is equivalent to the strongest invariant by construction.
+At the same time, \Cuvee rejects explicit inductive reasoning
+and instead relies on a predefined trusted lemma database~$\Lambda$
+of program fragments together with their properties:
 \begin{align*}
-\infer
-    {\hoare{P}{\code{while}\ t\ \code{do}\ c}{Q}}
-    {\circled{1}\ I^n \mathrel{\equiv} \old(P) \land (\code{assume}\ t; c)^n
-        &&
-     \circled{2}\ I^n \land t \Rightarrow \code{safe}(c)
-        &&
-     \circled{3}\ I^n \land \lnot t \Rightarrow Q}
+\infer[\textsc{While-Teq}]
+    {\hoare{P}{\WHILE\ t\ \DO\ c}{Q}}
+    {\Lambda,\ \TEQ(t,c),\ \old(P) ~~\models~~ \IF\ t\ \THEN\ \code{safe}(c)\ \ELSE\ Q}
 \end{align*}
-%
-Since here, invariant~$I^n$ in~$\circled{1}$ is just a syntactic construction,
-inference can in principle be replaced by suitable approaches
-to proving side conditions~$\circled{2}$ and~$\circled{3}$ directly.
-The key idea behind \Cuvee is to power this not by explicit induction over~$n$,
-as done, e.g., in Vampire and in some CHC-based approaches,
-but rather to rely on a database of lemmas for known programming constructs,
-as a generalization of, e.g., known acceleration and transformation techniques.
-
-Proof assistants for functional programs such as Isabelle/HOL, Lean, and Rocq routinely take this view.
-Equational reasoning, a central workhorse in these approaches,
-is particularly attractive as it can be automated efficiently.
-It is a general-purpose technique that is independent of the complexity of the justification of the lemmas itself,
-with that latter concern being hidden in the database.
-This leaves two remaining key concerns:
+To make this approach work, there are two central concerns:
 \begin{itemize}
 \item \emph{Matching} of lemmas onto a given subject program,
-      for which an appropriate \textbf{modular representation} of invariant~$I^n$ is required.
+      for which an appropriate \textbf{modular representation} of invariant~$\TEQ(t,c)$ is required.
       This is the first contribution behind \Cuvee
-      and it allows us to adapt techniques from functional program verification
-      and theorem proving in the first place.
-\item \emph{Design} of the lemma database, so that progress is directed and incremental,
-      and that composes well with respect to widely-used program fragments.
+      and it allows us to adapt efficient reasoning techniques from
+      functional program verification and theorem proving.
+\item \emph{Design} of the lemma database storing a compositional representation
+      of widely-used and recurring program fragments and their properties.
       This is the second contribution behind \Cuvee
-      and it allows us to generalize the database independently from concrete subject programs at hand.
+      and it allows us to generalize to the SV-COMP benchmark corpus
+      without fitting to each individual subject program separately.
 \end{itemize}
-As in \ac{AFL}, the $n$-th value~$\vx^n$ of the vector of \emph{all} program variables~$\vx$
-of a \code{while} loop can be denoted by joint a (left) fold,
-in relation to the initial value~$\vx^0 = \old(\vx)$,
-where~$\Z$ with $|\Z| = n$ is a sequence that records the nondeterministic choices seen so far
-per iteration and~$\hat c$ is the functional encoding of loop body~$c$,
-e.g., derived via symbolic execution:
-\begin{align*}
-        \vx^n = \foldl(\old(\vx),\ \Z,\ \lambda\ z,\vx.\ \hat c(z,\vx))
-\end{align*}
-However, this is not modular,
-and \Cuvee instead defines one equation for each of the~$m$ program variables $\vx = x_1,\dots,x_m$,
-using the (left) scan function, which retains \emph{all} intermediate values encountered at the loop head.
-The Trace Equation for each variable
-is relative to the traces~$\overline \Y_j \subseteq \overline X$
-of variables on which the projection~$\hat c_j$ for~$x_j$ of the body depends:
-\begin{align*}
-        \X_j &= \scanl(\old(x_j),\ \zip(\Z,\overline \Y_j),\ \lambda\ z,\vy,x_j.\ \hat c_j(z,j,\vx))
-        &
-        j & = 1,\dots,m
-\end{align*}
-For example, loop acceleration of counters can then be expressed as rewrite lemmas
-and leveraged in~$\circled{2}$ and~$\circled{3}$ by simple deduction steps:
-\begin{align*}
-    \scanl(i,\ \Z,\ \lambda\ z,k.\ k+c))
-        & \eqlemma \counter(i,c,|\Z|) \\
-    \last(\counter(i,c,|\Z|))
-        & \eqlemma i + c \cdot |\Z|
-\end{align*}
-Note how these rules need not mention anything else computed by the loop
-and such modular reasoning is possible even
-when the dependency graph of~$x_j \to \overline \Y_j$ is cyclic.
-Within this framework, we can isolate, name, recognize, and characterize concepts like
-array reads, array writes, numeric summations, aggregation over array ranges like running sums,
+%
+Intuitively, for each program variable~$\vx = \mod(c) = x_1,\dots,x_m$ variables modified by the loop,
+we introduce a trace~$\X_j = \tr{x^0_j,\dots,x^n_j}$ that records the sequence of values of~$x_j$ encountered at the loop head.
+This trace consists of~$n$ entries for~$n-1$ iterations
+and~$x_j = \last(\X_j)$ as part of~$\TEQ(t,c)$ denotes the ``current'' state
+against which premise of \textsc{While-Teq} is checked.
+
+Such traces are first class objects of \Cuvee's mathematical language
+and they are denoted by standard functional programming combinators
+$\scanl$ (a variant of $\foldl$ that keeps all intermediate results%
+    \footnote{\url{https://hackage-content.haskell.org/package/base-4.22.0.0/docs/Data-List.html\#g:5}},
+          used to express iteration),
+$\map$   (applying a transforamtion pointwise to a sequence), and
+$\all$   (checking a property on all entries of a sequence,
+          used to express constraints from the loop tests and $\ASSUME$/$\ASSERT$s in the body).
+As an example, $\I = \counter(0,1,n) = \tr{0,\dots,n}$ represents a counter,
+with a generic acceleration rule for its current value~$\last(\counter(a,b,n)) = a + b \cdot n$.
+An upper bound on~$i$ from~$\I$ is represented as $\all(\I,\ \lambda i.\ i < \code{a.length})$,
+which entails~$|\I| = 0 \lor \last(\I) \le \code{a.length}$.
+
+
+Within this framework, we can isolate, name, recognize, and characterize concepts
+like numeric acceleration, array reads, array writes, aggregation over array ranges like running sums,
 and the building blocks of search/sorting algorithms.
-We can capture constraints from iterations over all elements of a trace and derive for instance upper/lower bounds for numeric variables,
-for example as~$\all(\phi,\X)$ where~$\all$ asserts a property of all elements of a trace~$\X$.
+We can capture constraints from iterations over all elements of a trace and derive for instance upper/lower bounds for numeric variables.
 We can represent compiler transformations like finite differencing and loop hoisting.
 All knowledge is recorded in a compositional lemma database and applied during verification without explicit invariant inference or induction.
 Even when the database is insufficient to close a goal, the progress made so far is human-inspectable
@@ -334,36 +320,17 @@ safe and an unsafe C program and SV-LIB script each.
 \section{Software Project and Contributors}
 
 \Cuvee is developed by Gidon Ernst at LMU Munich, at
-\url{https://github.com/gernst/cuvee-plus}, under the Apache License~2.0. It is built with Mill.
-The lemma database is in the folder \code{resources/cuvee/teq} of the repository, and the
-Lean proofs are in the folder \code{lean}.
+\url{https://github.com/gernst/cuvee-plus}, under the Apache License~2.0.
+The lemma database is in the folder \code{resources/cuvee/teq} of the repository,
+and the Lean proofs are in the folder \code{lean}.
 
 \paragraph{Data-Availability Statement.}
 The version of \Cuvee used in SV-COMP~2027 is available in the SV-COMP tool archive~\cite{cuvee-artifact}.
 
-\section*{AI Declaration}
+\paragraph{AI Declaration.}
+The present version of \Cuvee, its prover, and its database were developed with heavy use of coding agents
+(Claude Opus and Fable), based on an initial manually-written prototype.
 
-The theory of \acp{TEQ}, the translation of loops, the rewriting strategy, the matching of
-traces, and the soundness argument, was fully worked out before this implementation~\cite{teq}. An
-earlier implementation in Scala~2, with a lemma database of about 65 lemmas written in Boogie, produced
-the results of that work. The present version of \Cuvee started from a Scala~3 code base of about
-3{,}500 lines written by the author: the core of logic and programs, the pipeline, and the frontends for
-SMT-LIB and Dafny.
-
-From there, coding agents (Claude Code with Claude Opus) carried out most of the implementation, under
-the direction of the author, who set the design, decided the open questions, and reviewed the results;
-819 of the 874 commits of the repository are co-authored by the agent. The agents wrote the generation of
-\acp{TEQ}, the simplifier with its reasoning about the context, the rewriting with the database
-and the matching of traces, the fallback to Z3, the encoding into constrained Horn clauses, the frontends
-for Boogie, C with ACSL, SV-LIB, and SV-COMP task definitions, the tests, and the scripts of the
-experiments. The code base grew to about 26{,}000 lines.
-
-For the lemma database, the agents first ported the lemmas of the Boogie implementation to Dafny syntax,
-added missing preconditions on bounds, and corrected some of them. They then extended the database to 279
-lemmas in nine modules, mostly by analyzing the goals left open on the SV-COMP and MonoCera benchmarks
-and writing lemmas for the missing loop shapes, under the review of the author. They also wrote the
-formalization of the core definitions in Lean~4 and the proofs of all 279 lemmas.
-The agents ran the experiments and drafted parts of this paper under the direction of the author.
 
 \bibliographystyle{splncs04}
 \bibliography{references}
