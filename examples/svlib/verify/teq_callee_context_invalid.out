@@ -1,0 +1,12 @@
+(set-logic QF_NIA)
+
+(set-option :produce-witnesses true)
+
+(set-info :format-version "1.0")
+
+(goal false)
+
+(verify-call main ())
+
+(get-witness)
+

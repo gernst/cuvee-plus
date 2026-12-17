@@ -1,0 +1,19 @@
+(set-logic QF_NIA)
+
+(set-option :produce-witnesses true)
+
+(set-info :format-version "1.0")
+
+(goal
+  (forall
+    ((p$8 Int) (n$18 Int))
+    (not
+      (and
+        (<= 0 p$8)
+        (<= 0 n$18)
+        (< (* n$18 n$18 n$18) 0)))))
+
+(verify-call main ())
+
+(get-witness)
+

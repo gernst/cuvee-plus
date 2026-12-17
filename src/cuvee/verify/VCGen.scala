@@ -16,20 +16,61 @@ object VCGen extends Transform:
   def apply(config: Config, state: State, prefix: List[Cmd], cmds: List[Cmd], last: Option[Cmd]): (List[Cmd], Option[Cmd]) =
     val gs = Type.expand(state, state.globals)
 
+    // where a verify-call checks the procedures from its call, those without contract have no goal of their own
+    val calls = last.exists(_.isInstanceOf[VerifyCall])
+
     val cmds_ =
       for
         cmd <- cmds;
-        cmd_ <- verify(config, state, gs, cmd)
+        cmd_ <- verify(config, state, gs, calls, cmd)
       yield cmd_
 
     // a verify-call ends the stage (last), after its goal of the precondition; the procedures are verified by their
     // definitions under their preconditions, hence all executions from the call are covered
     val check =
       last match
-        case Some(VerifyCall(name, args)) => List(precondition(state, prefix ++ cmds, gs, name, args))
+        case Some(VerifyCall(name, args)) => List(verifyCall(state, prefix ++ cmds, gs, name, args))
         case _                            => Nil
 
     (cmds_ ++ check, last)
+
+  // the goal of a verify-call of SV-LIB: for a procedure with a contract its precondition for the arguments, the
+  // procedure is verified against its contract by its own goal; for one without contract (see inlined), the weakest
+  // precondition of the call, which inlines the body, such that its checks and those of the procedures without
+  // contract that it calls are checked for the executions from the arguments only, as the property
+  // correct-annotations requires (examples/svlib/verify/teq_callee_context.svlib); both under the axioms about the
+  // constants and for all values of the global variables; the goal is abstract like that of a procedure (see verify)
+  // if an inlined body abstracts or calls a procedure without contract and body, whose outputs are havocked
+  def verifyCall(state: State, cmds: List[Cmd], gs: List[Var], name: Name, args: List[Expr]): Cmd =
+    if !inlined(state, name)
+    then precondition(state, cmds, gs, name, args)
+    else
+      val (in, out, _, _) = contract(state, name)
+      Error.report("wrong number of arguments in verify-call", name, args):
+        require(in.length == args.length)
+      val axioms = cmds.collect { case cmd @ Assert(Axiom, Nil, phi, _) if Horn.isAxiom(state, cmd) => phi }
+      val call = Call(name, args, out.fresh, Type.expand(state, state.procattrs(name).modifies))
+      val phi = Imp(And(axioms), inlining(state, gs, call, True))
+
+      // the procedures whose bodies the call inlines, transitively
+      def reached(todo: List[Name], seen: Set[Name]): Set[Name] =
+        todo match
+          case Nil                                    => seen
+          case next :: rest if seen contains next     => reached(rest, seen)
+          case next :: rest if !inlined(state, next)  => reached(rest, seen)
+          case next :: rest                           =>
+            reached(state.annotated(state.procdefs(next)).calls.toList ++ rest, seen + next)
+      val bodies = reached(List(name), Set())
+      val abstracts = bodies.exists: callee =>
+        val body = state.annotated(state.procdefs(callee))
+        body.abstracts || body.calls.exists(next => !state.procdefs.contains(next) && !contracted(state, next))
+      val attrs = if abstracts then Attrs.from("abstract") else Attrs.empty
+      Assert(Goal, Nil, All(gs.filter(phi.free), phi), attrs)
+
+  // whether procedure `name` has a contract, a precondition or a postcondition
+  def contracted(state: State, name: Name): Boolean =
+    val attrs = state.annotated(name)
+    attrs.values[Expr]("requires").nonEmpty || attrs.values[Expr]("ensures").nonEmpty
 
   // a verify-call of SV-LIB checks the precondition of the procedure for its arguments in the global context, i.e.,
   // under the axioms about the constants (e.g. (assert (<= 0 y0)), see Horn.isAxiom) and for all values of the global
@@ -44,7 +85,7 @@ object VCGen extends Transform:
     Assert(Goal, Nil, All(gs.filter(phi.free), phi), Attrs.empty)
 
   // the goals of a command, the other commands are kept
-  def verify(config: Config, state: State, gs: List[Var], cmd: Cmd): List[Cmd] =
+  def verify(config: Config, state: State, gs: List[Var], calls: Boolean, cmd: Cmd): List[Cmd] =
     cmd match
       // procedures without body have nothing to verify,
       // their contract is looked up from the state at call sites
@@ -57,6 +98,11 @@ object VCGen extends Transform:
 
       // the annotations are looked up from the state where the procedures and loops are verified (see State.annotated)
       case AnnotateTag(_, _) =>
+        Nil
+
+      // where a verify-call checks the procedures from its call (calls, see verifyCall), a procedure without contract
+      // is checked where it is inlined only, in the context of its calls
+      case DefineProc(Proc(name, _, _, _), _, _) if config.entry.isEmpty && calls && inlined(state, name) =>
         Nil
 
       // old(e) in the body and in the postcondition refers to the values gs_ of the global variables at the entry,

@@ -90,6 +90,19 @@ the contexts that `-teq` builds, as far as the reasons go.
 
 ### Fixed, to be confirmed
 
+- **SV-LIB: an annotation inside a callee was checked outside its calls** (wrong `false` in SV-COMP 2027, 0.53.29
+  to 0.55.5, `-svcomp`, also without the fallback; fixed in 0.55.6):
+  `sv-lib/interpolation-and-induction/nonlinear-bound/lockstep-then-cube-bound-in-procedure.svlib` and its
+  validation variant (expected `true`). The callee `square_count(k)` counts `x` from 0 while `x < k*k*k` and has
+  `:check-true (= x (* k (* k k)))` after the loop; `main` calls it only with `n >= 0`. `-teq` emitted a goal of its
+  own for the callee, for every `k`, false for `k < 0`, which `-prove` refuted, and the inlined callee in the goal of
+  `main` lost its checks (`inlining` took the body without the annotations). Now a procedure without contract has no
+  goal of its own where a verify-call checks the procedures (`TEQ.verify`), the verify-call of such a procedure
+  checks the paths through its call (`TEQ.verifyCall`), and inlining attaches the annotations of the callee;
+  `-vcgen` likewise (`VCGen.verifyCall`, it inlined the annotations already), `-chc` was not affected
+  (examples/svlib/verify/teq_callee_context.svlib, now `unknown`: `n >= 0 ==> n*n*n >= 0` remains, and Z3 rejects
+  the quantified goal under the task's `(set-logic QF_NIA)`; teq_callee_context_invalid.svlib, `incorrect`).
+
 - **A rewriting loop through a definition modulo the classes** (0.50.16, fixed in 0.50.17): on in-de62.2 of SV-LIB
   (c-translated/loops-crafted-1, expected true), `integer_natural` rewrote `integer(n7)` through the definition
   `n7 == natural(-integer(n25) + ...)`, whose `n25` the classes had made equal to `n7`; the simplifier replaced `n25` by

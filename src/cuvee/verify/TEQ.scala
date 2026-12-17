@@ -114,16 +114,19 @@ object TEQ extends Transform:
         Error.report("entry point not defined", p.name):
           require(state.procdefs.contains(p))
 
-    // a verify-call ends the stage (last), after its goal of the precondition
+    // a verify-call ends the stage (last), after its goal
     val check =
       last match
-        case Some(VerifyCall(name, args)) => List(VCGen.precondition(state, prefix ++ cmds, gs, name, args))
+        case Some(VerifyCall(name, args)) => List(verifyCall(config, state, prefix ++ cmds, gs, name, args))
         case _                            => Nil
+
+    // where a verify-call checks the procedures from its call, those without contract have no goal of their own
+    val calls = last.exists(_.isInstanceOf[VerifyCall])
 
     val cmds_ =
       for
         cmd <- cmds
-        cmd_ <- verify(config, state, gs, entry, cmd)
+        cmd_ <- verify(config, state, gs, entry, calls, cmd)
       yield cmd_
 
     (cmds_ ++ check, last)
@@ -144,14 +147,44 @@ object TEQ extends Transform:
     val (_, parser, _) = cuvee.dafny.Source.newParser(Config.default)
     modules.flatMap((_, module) => cuvee.dafny.Source.parse(module, parser))
 
+  // a procedure has a contract if it has a precondition or a postcondition, otherwise its calls inline its body
+  // (see call)
+  def contracted(state: State, name: Name): Boolean =
+    val (_, _, pre, post) = VCGen.contract(state, name)
+    pre != True || post != True
+
+  // the goal of a verify-call of SV-LIB: for a procedure with a contract its precondition for the arguments, the
+  // procedure is verified against its contract by its own goal; for one without contract, the paths through the call,
+  // which inlines the body, such that its checks and those of the procedures without contract that it calls are
+  // checked for the executions from the arguments only, as the property correct-annotations requires (e.g.
+  // interpolation-and-induction/nonlinear-bound/lockstep-then-cube-bound-in-procedure, whose callee is correct for
+  // the arguments of its call only); both in the global context, under the axioms about the constants and for all
+  // values of the global variables (see VCGen.precondition)
+  def verifyCall(config: Config, state: State, cmds: List[Cmd], gs: List[Var], name: Name, args: List[Expr]): Cmd =
+    if contracted(state, name)
+    then VCGen.precondition(state, cmds, gs, name, args)
+    else
+      val (in, out, _, _) = VCGen.contract(state, name)
+      Error.report("wrong number of arguments in verify-call", name, args):
+        require(in.length == args.length)
+      val axioms = cmds.collect { case cmd @ Assert(Axiom, Nil, phi, _) if Horn.isAxiom(state, cmd) => phi }
+      val call = Call(name, args, out.fresh, Type.expand(state, state.procattrs(name).modifies))
+      val paths = this.call(config, state, name, call, Path(Subst.empty))
+      val phi = Imp(And(axioms), Path.formula(paths.map(_.steps)))
+      Assert(Goal, Nil, All(gs.filter(phi.free), phi), Attrs.empty)
+
   // a goal for the entry point only, if there is one (see Config.entry), since calls are inlined, which checks
-  // the other procedures in the context of their calls; a goal for each procedure otherwise
-  def verify(config: Config, state: State, gs: List[Var], entry: Option[Name], cmd: Cmd): List[Cmd] =
+  // the other procedures in the context of their calls; where a verify-call checks the procedures from its call
+  // (calls, see verifyCall), a goal for each procedure with a contract; a goal for each procedure otherwise
+  def verify(config: Config, state: State, gs: List[Var], entry: Option[Name], calls: Boolean, cmd: Cmd): List[Cmd] =
     cmd match
       case DeclareProc(_, _) | DeclareVar(_, _) | AnnotateTag(_, _) =>
         Nil
 
       case DefineProc(Proc(name, _, _, _), _, _) if entry.exists(_ != name) =>
+        Nil
+
+      case DefineProc(Proc(name, _, _, _), _, _) if entry.isEmpty && calls && !contracted(state, name) =>
         Nil
 
       // old(e) refers to the values gs_ of the global variables at the entry, which coincide with gs initially
@@ -269,7 +302,8 @@ object TEQ extends Transform:
     val outer = (in ++ out).map(x => x -> p.su.vars.get(x))
     val entry = p.fresh(zs).assign(in ++ out, args.map(p(_)) ++ zs)
 
-    for q <- symex(config, state, name, state.procdefs(name), entry)
+    // with the annotations of the callee, e.g. the checks of SV-LIB at its tags
+    for q <- symex(config, state, name, state.annotated(state.procdefs(name)), entry)
     yield
       val values = out.map(q(_))
       val su = outer.foldLeft(q.su):

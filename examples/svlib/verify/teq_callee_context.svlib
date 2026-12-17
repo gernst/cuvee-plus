@@ -1,0 +1,41 @@
+; ./Cuvee.sh -teq -include teq:aggregation -include teq:arithmetic -include teq:arrays -include teq:counters -include teq:search -include teq:sorted -include teq:strides -include teq:unsigned -include teq:series -prove -split -prove -split -prove examples/svlib/verify/teq_callee_context.svlib
+;
+; the check inside the callee holds for the arguments of its call only (k >= 0), not for every k: a procedure
+; without contract has no goal of its own, the verify-call checks it through the call (TEQ.verifyCall);
+; from sv-benchmarks, sv-lib/interpolation-and-induction/nonlinear-bound/lockstep-then-cube-bound-in-procedure
+;
+; This file is part of the SV-Benchmarks collection of verification tasks:
+; https://gitlab.com/sosy-lab/benchmarking/sv-benchmarks
+;
+; SPDX-FileCopyrightText: 2026 The SV-Benchmarks Community
+;
+; SPDX-License-Identifier: Apache-2.0
+
+; The callee-local cube-bounded loop, so the two loops needing opposite treatment sit in
+; different procedures.
+
+(set-logic QF_NIA)
+(set-option :produce-witnesses true)
+(set-info :format-version "1.0")
+(define-proc square_count ((k Int)) ((r Int)) ((x Int))
+ (! (sequence
+   (assign (x 0))
+   (! (while (< x (* k (* k k))) (assign (x (+ x 1)))) :tag square-loop)
+   (! (sequence) :tag square-check)
+   (assign (r x))
+   (return)) :tag square-body))
+(define-proc main () ((result Int)) ((p Int) (s Int) (t Int) (n Int) (q Int))
+ (! (sequence
+   (havoc p)
+   (if (< p 0) (sequence (assign (result 0)) (return)))
+   (assign (s 0)) (assign (t 0))
+   (! (while (< s p) (sequence (assign (s (+ s 1))) (assign (t (+ t 1))))) :tag lockstep-loop)
+   (! (sequence) :tag lockstep-check)
+   (havoc n)
+   (if (< n 0) (sequence (assign (result 0)) (return)))
+   (call square_count (n) (q))
+   (assign (result 0)) (return)) :tag main))
+(annotate-tag lockstep-check :check-true (= t p))
+(annotate-tag square-check :check-true (= x (* k (* k k))))
+(verify-call main ())
+(get-witness)
