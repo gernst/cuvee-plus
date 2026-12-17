@@ -1,7 +1,7 @@
 \documentclass[runningheads]{llncs}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
-\usepackage[scaled=0.9]{beramono}
+\usepackage[scaled=0.85]{beramono}
 
 \usepackage{amsmath}
 \usepackage{amssymb}
@@ -17,6 +17,8 @@
 
 \usepackage[colorlinks,allcolors=blue]{hyperref}
 \usepackage[nolist]{acronym}
+
+\usepackage{cleveref}
 
 \lstset{
   basicstyle=\ttfamily\small,
@@ -58,7 +60,7 @@
 
 \newcommand{\hoare}[3]{\{\,#1\,\}~#2~\{\,#3\,\}}
 \newcommand{\wpre}[2]{\code{wp}(#1,\,#2)}
-\newcommand{\safe}[2]{\code{safe}(#1,\,#2)}
+\newcommand{\safe}[1]{\code{safe}(#1)}
 
 \newcommand{\TEQ}{\mathrm{TEQ}}
 
@@ -74,6 +76,7 @@
 \newcommand{\Z}{\bm{Z}}
 
 \newcommand{\eqlemma}{\mathrel{\stackrel{\text{\tiny lemma}}{=}}}
+\newcommand{\ifflemma}{\mathrel{\stackrel{\text{\tiny lemma}}{\iff}}}
 
 \acrodef{TEQ}{Trace Equation System}
 \acrodefplural{TEQ}[TEQs]{Trace Equation Systems}
@@ -105,95 +108,171 @@ In \Cuvee, this is automated by lookup in a database of program fragments and th
 which covers not only typical acceleration rules (counters, array updates),
 but also aspects that are challenging or beyond current approaches to automation.
 As a consequence, in SV-COMP 2027,
-\Cuvee verifies 226 correct tasks in the \code{Array} sub-category of \code{ReachSafety},
-in comparison to the second best Symbiotic, which verifies 62 correct tasks.
+\Cuvee verifies 226 correct tasks in the \code{Array} sub-category of \code{ReachSafety}
+of which 131 are not solved by any other tool,
+in comparison to the second best, Symbiotic, which verifies 62 correct tasks.
 We briefly present the approach, discuss its strengths and limitations,
-and interpret its role and its result against in relation to more traditional approaches.
+and explain its intended role as part of the larger verification landscape.
 
 \textbf{Website:} \url{https://github.com/gernst/cuvee-plus}
 \end{abstract}
 \acresetall
 
 \section{Verification Approach}
+\label{sec:verification-approach}
 
 The challenge of invariant inference is to find loop summaries that on one hand
 are faithful to the loop's computation and on the other hand ensure absense of errors.
-There existis a strongest invariant that solves the first part exactly (from relative completeness),
-but stating this invariant requires transitive closure, recursion, of fixpoints in the mathematical language,
+There are strongest invariants that characterizes the loop precisely (from relative completeness),
+but stating such invariants requires transitive closure, recursion, or some fixpoint operators in the mathematical language,
 which entails the need for explicit induction.
 To avoid that, state-of-the-art invariant inference methods work in weaker theories
-that are easier to reason about, for example quantifier free linear arithmetic with uninterpreted functions.
-Verification tasks involving unbounded arrary loops and aggregation are hard to tackle,
-since the required invariants often simply cannot be expressed in the first place.
+that are easier to reason about,
+for example quantifier free linear arithmetic with uninterpreted functions.
+However, verification tasks involving unbounded arrary loops and aggregation are hard to tackle,
+since the required invariants often cannot be expressed in these weaker theories.
 
 \Cuvee instead embraces expressiveness.
-A loop~$\WHILE\ t\ \DO\ c$ is summarized exactly as \acl{TEQ}~$\TEQ(t,c)$
+A loop~$\WHILE\ t\ \DO\ c$ is summarized precisely as \acl{TEQ}~$\TEQ(t,c)$
 that is equivalent to the strongest invariant by construction.
-At the same time, \Cuvee rejects explicit inductive reasoning
-and instead relies on a predefined trusted lemma database~$\Lambda$
-of program fragments together with their properties:
-\begin{align*}
-\infer[\textsc{While-Teq}]
+At the same time, \Cuvee avoids explicit inductive reasoning
+and instead relies on a predefined trusted lemma database~$\Delta$
+of program fragments together with their properties.
+This idea is encoded by the following loop rule,
+in which~$\safe{c}$ states that one iteration of the body is safe.
+\begin{align}
+\infer
     {\hoare{P}{\WHILE\ t\ \DO\ c}{Q}}
-    {\Lambda,\ \TEQ(t,c),\ \old(P) ~~\models~~ \IF\ t\ \THEN\ \code{safe}(c)\ \ELSE\ Q}
-\end{align*}
+    {\Delta,\ \TEQ(t,c),\ \old(P) ~~\models~~ \IF\ t\ \THEN\ \safe{c}\ \ELSE\ Q}
+    \tag{\textsc{While-Teq}}
+    \label{while-teq}
+\end{align}
 To make this approach work, there are two central concerns:
 \begin{itemize}
-\item \emph{Matching} of lemmas onto a given subject program,
-      for which an appropriate \textbf{modular representation} of invariant~$\TEQ(t,c)$ is required.
+\item \emph{Matching of lemmas onto a given subject program},
+      requiring a \textbf{modular representation} of invariant~$\TEQ(t,c)$ and database~$\Delta$.
       This is the first contribution behind \Cuvee
       and it allows us to adapt efficient reasoning techniques from
       functional program verification and theorem proving.
-\item \emph{Design} of the lemma database storing a compositional representation
-      of widely-used and recurring program fragments and their properties.
+\item \emph{Design of a lemma database}
+      that enables \textbf{compositional reasoning}
+      about recurring program fragments and their properties.
       This is the second contribution behind \Cuvee
-      and it allows us to generalize to the SV-COMP benchmark corpus
-      without fitting to each individual subject program separately.
+      and it allows us cover to benchmark sets generically,
+      i.e., without fitting to each program separately.
 \end{itemize}
-%
-Intuitively, for each program variable~$\vx = \mod(c) = x_1,\dots,x_m$ variables modified by the loop,
-we introduce a trace~$\X_j = \tr{x^0_j,\dots,x^n_j}$ that records the sequence of values of~$x_j$ encountered at the loop head.
-This trace consists of~$n$ entries for~$n-1$ iterations
-and~$x_j = \last(\X_j)$ as part of~$\TEQ(t,c)$ denotes the ``current'' state
-against which premise of \textsc{While-Teq} is checked.
 
-Such traces are first class objects of \Cuvee's mathematical language
-and they are denoted by standard functional programming combinators
-$\scanl$ (a variant of $\foldl$ that keeps all intermediate results%
+\paragraph{Encoding.}
+The key approach to modularity is by projection of
+each program variable~$x_j$ modified by the loop
+onto a trace~$\X_j = \tr{x^0_j,\dots,x^n_j}$ that records the sequence of its values encountered at the loop head.
+Each trace consists of~$n$ entries for~$n-1$ iterations
+and~$x_j = \last(\X_j)$ as part of~$\TEQ(t,c)$ denotes the ``current'' state
+for which premise of rule~\ref{while-teq} is checked.
+
+Such \emph{traces are first class objects} in \Cuvee's mathematical language
+and they are formed as terms over standard functional programming combinators,
+specifically $\scanl$ (a variant of $\foldl$ that keeps all intermediate results%
     \footnote{\url{https://hackage-content.haskell.org/package/base-4.22.0.0/docs/Data-List.html\#g:5}},
           used to express iteration),
 $\map$   (applying a transforamtion pointwise to a sequence), and
 $\all$   (checking a property on all entries of a sequence,
           used to express constraints from the loop tests and $\ASSUME$/$\ASSERT$s in the body).
-As an example, $\I = \counter(0,1,n) = \tr{0,\dots,n}$ represents a counter,
-with a generic acceleration rule for its current value~$\last(\counter(a,b,n)) = a + b \cdot n$.
-An upper bound on~$i$ from~$\I$ is represented as $\all(\I,\ \lambda i.\ i < \code{a.length})$,
-which entails~$|\I| = 0 \lor \last(\I) \le \code{a.length}$.
 
+\paragraph{Strategy.}
 
-Within this framework, we can isolate, name, recognize, and characterize concepts
+The overarching strategy is to introduce explicit,
+named functions to represent specific trace terms
+and to recognize their occurrence in programs.
+Subsequently, the application of lemmas explain properties of trace terms in context.
+As a simple example, $\scanl(a, \tr{0..n-1}, \lambda\ z, i.\ i + b) = \counter(a,b,n)$
+recognizes counters with initial value~$a$ and step~$b$ over~$n$ iterations,
+i.e., traces of the form $\tr{a + 0\cdot b, \dots, a + n \cdot b}$.
+Its ``current'' value can be accelerated as~$\last(\counter(a,b,n)) \eqlemma a + n \cdot b$.
+An upper bound~$u$ on a counter variable~$i$ is represented as $\all(\counter(0,1,n),\ \lambda i.\ i < u) \ifflemma n = 0 \lor n \le u$.
+
+Within this framework, we can isolate, recognize, and characterize concepts
 like numeric acceleration, array reads, array writes, aggregation over array ranges like running sums,
 and the building blocks of search/sorting algorithms.
 We can capture constraints from iterations over all elements of a trace and derive for instance upper/lower bounds for numeric variables.
 We can represent compiler transformations like finite differencing and loop hoisting.
-All knowledge is recorded in a compositional lemma database and applied during verification without explicit invariant inference or induction.
-Even when the database is insufficient to close a goal, the progress made so far is human-inspectable
-and thus can become an essential debugging aid.
+\Cref{sec:strengths+weaknesses} shows how the strenghts of this approach come together
+in \Cuvee's proof of 
+\href{https://gitlab.com/sosy-lab/benchmarking/sv-benchmarks/-/blob/main/c/array-fpi/eqn3.c}{\code{array-fpi/eqn3.yml}}, a task that no other tool solves.
+
 
 \section{Software Architecture}
+\label{sec:software-architecture}
 
-\Cuvee is a program verification and proof engineerint tool written in Scala~3 ($>$ 25{,}000 lines).
-It supports substantial parts of SMT-LIB, SV-LIB, Boogie, Dafny, C with ACSL annotations, and SV-COMP task definitions
-that are all parsed into common core of logic and programs.
-The C frontend supports integers and arrays as value types, it rejects pointers and aliases, which suffices for the categories it participates in.
-\Cuvee is based on a pipeline of transformations,
+\Cuvee is a program verification and proof engineering tool written in Scala~3 ($>$~25{,}000 lines).
+The tool serves as a platform to experiment with novel approaches to verification.
+\Cuvee supports substantial parts of SMT-LIB, SV-LIB, Boogie, Dafny, C with ACSL annotations, and SV-COMP task definitions.
+These languages are all parsed into and printed from a common core of logic and programs.
+The C frontend supports integers and arrays as value types, it rejects pointers and aliases, sufficient for the SV-COMP categories it participates in.
+
+\Cuvee is based on a \emph{pipeline of transformations},
 including plain verification condition generation,
 a translation of programs into CHCs,
-and effective simplification routines for logic formulas.
-Such transformations can be enabled by command line switches.
+and the encoding of potentially nested loops via~\ref{while-teq}.
+Such transformations are be enabled and combined by command line switches,
+enabling use cases like reformatting and translating between languages
+or normalization, simplification, and inspection of verification and proof tasks.
 
+\Cuvee has a \emph{custom proof engine} among these transformations.
+The engine is built around a contextual simplifier, similar to that of Isabelle.
+It has first-class support for theory reasoning
+(congruence closure and linear integer arithmetic)
+and it supports conditional rewrite and forward rules
+and, to some extent, case splits as well as counterexample-based refutations.
+A~substantial part of the proof engine deals with the intricacies of
+a custom pattern matching algorithm that is required for trace terms and arithmetic,
+noting that many critical matches that make the approach effective in practice
+are out of scope of other simplifier implementations.
+\Cuvee can also call external solvers, for example on residual verification conditions not solved internally.
+
+The lemma database~$\Delta$ itself is supplied via separate input files.
+It is written in Dafny and defines auxiliary functions as well as their properties,
+with annotations that determine how the proof engine uses them.
+Because soundness of lemmas is trusted at verification time,
+the entire database can be printed into Lean.
+The repository tracks a full formalization of the semantics of all auxiliary functions
+together with proofs of all lemmas in the database.
+Development and mainenance of the database is handled well by coding agents.
 
 \section{Strengths and Weaknesses}
+\label{sec:strengths+weaknesses}
+
+
+In its current version, \Cuvee implements this approach in its bare form:
+All inductive reasoning is encoded in the lemmas of the database~$\Delta$
+and lemmas are applied only,
+either as directed equational rewrite rules or as forward rules,
+with a custom proof engine similar to Isabelle's \code{auto} tactic.
+
+No true invariant inference happens at verification time,
+although the engine supports a limited form of higher-order reasoning
+and some lemmas can be seen as weak instances of predicate abstraction.
+This process is fast and incremental, and inspection of unresolved proof goals is a valuable debugging aid.
+In addition, \Cuvee supports a fallback encoding of trace terms into plain SMT-LIB that is incomplete but helpful.
+It appears promising and feasible to integrate \acp{TEQ} with other techniques
+but that is left for future work.
+In SV-COMP 2027, \Cuvee places an emphasis on the challenging \code{ReachSafety} tasks in \code{Arrays},
+which was the main driver behind the development of the lemma database used.
+It also participates in \code{Loops}, but coverage of these tasks is less complete.
+By design, \Cuvee attempts unbounded proofs only, it never unrolls loops
+and support for finding violations is limited.
+
+Strength
+\begin{itemize}
+\item summarize nested loops and multiple loops in a row without introducing combinatorial challenge
+\end{itemize}
+
+Weaknessess
+\begin{itemize}
+\item
+\end{itemize}
+
+\clearpage
 
 Figure~\ref{fig:rules} shows how often the rules are used. Of the 476 tasks that \Cuvee proves without
 Z3, four rules, those about the counter of the iterations, occur in more than half, while 78 rules occur in
@@ -201,7 +280,7 @@ at most three tasks and 34 in a single one; 177 of the 279 lemmas of the databas
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\textwidth]{rules-frequency.pdf}
+\includegraphics[width=0.8\textwidth]{rules-frequency.pdf}
 \caption{The rules, by the number of proved tasks of ReachSafety-Arrays and -Loops that use them (logarithmic
 axis), for \Cuvee without Z3 (the run of Table~\ref{tab:results}). Rules are the lemmas of the
 database and the definitions of functions used as rules.}
