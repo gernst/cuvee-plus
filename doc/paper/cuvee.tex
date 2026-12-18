@@ -141,11 +141,11 @@ and explain its intended role as part of the larger verification landscape.
 % since the required invariants often cannot be expressed in these weaker theories.
 
 In \Cuvee, a loop~$\WHILE\ t\ \DO\ c$ is summarized precisely as a \acl{TEQ}~$\TEQ(t,c)$
-that is equivalent to the strongest invariant by construction.
+that is an as-strong-as-possible invariant by construction.
 At the same time, \Cuvee avoids explicit inductive reasoning
-and instead relies on a predefined trusted lemma database~$\Delta$
-of program fragments together with their properties.
-The idea is represented by the following loop rule:
+and instead relies on a predefined trusted database~$\Delta$
+of program lemmas that describe program fragments together with their properties.
+The idea is represented by this loop rule:
 \begin{align}
 \infer
     {\hoare{P}{\WHILE\ t\ \DO\ c}{Q}}
@@ -230,25 +230,25 @@ The tool serves as a platform to experiment with novel approaches to verificatio
 These languages are all parsed into and printed from a common core of logic and programs.
 The C frontend supports integers and arrays as value types, it rejects pointers and aliases, sufficient for the SV-COMP categories it participates in.
 
-\Cuvee is based on a \emph{pipeline of transformations},
-including plain verification condition generation,
+\Cuvee is based on a \emph{pipeline of transformations}.
+It offers for example plain verification condition generation,
 a translation of programs into CHCs,
-and the encoding of potentially nested loops via~\ref{while-teq}.
+and the encoding into \acp{TEQ} via~\ref{while-teq}.
 Such transformations are enabled and combined by command line switches,
 enabling use cases like reformatting and translating between languages
 or normalization, simplification, and inspection of verification and proof tasks.
 
 \Cuvee has a \emph{custom proof engine} among these transformations.
-The engine is built around a contextual simplifier, similar to that of Isabelle.
-It has first-class support for theory reasoning
+The engine is built around a contextual simplifier, similar to that of Isabelle's
+\code{simp} tactic~\cite{nipkow1989termrewriting}
+with conditional rewrite and forward rules.
+In addition, \Cuvee implements theory reasoning
 (congruence closure and linear integer arithmetic)
-and it supports conditional rewrite and forward rules
 and, to some extent, case splits as well as counterexample-based refutations.
 A~substantial part of the proof engine deals with the intricacies of
-a custom pattern matching algorithm that is required for trace terms and arithmetic,
+a pattern matching algorithm of trace terms,
 noting that many critical matches that make the approach effective in practice
 are out of scope of other simplifier implementations.
-\Cuvee can also call external solvers, for example on residual verification conditions not solved internally.
 
 The lemma database~$\Delta$ itself is supplied via separate input files.
 It is written in Dafny and defines auxiliary functions as well as their properties,
@@ -271,32 +271,23 @@ but helpful on correct tasks for which pointwise reasoning on iterations is enou
 
 \paragraph{Success Factor: The Lemma Database.}
 
-\acp{TEQ} are not a verification approach from first principles.
-Success is directly determined by how well the database covers
+\Cuvee's success is directly determined by how well the database covers
 the computation fragments present in the benchmark categories.
-There is a balance to strike between compositional and re-usable entries
-in the database and fitting to specific algorithmic ideas.
-Binary search is a good example,
-it is abstractly represented in terms of a \href{https://github.com/gernst/cuvee-plus/blob/d2ea8d5a138cadbe4206a32647b1dba79d9707bb/resources/cuvee/teq/search.dfy#L68}{\code{bisection}} principle
-that is independent of concrete partitioning schemes.
-This ability to abstract is clearly a strength but it requires careful design.
-
-As a consequence, \Cuvee does not compare on an even footing with other approaches
-which infer invariants from first principles or which cover state spaces.
-This is exactly the point of loop acceleration (e.g.~\cite{frohn-arrays}):
-Many verification tasks share repeating structure and it is
-natural to amortize cost by capturing shared knowledge.
-The research question behind this project is therefore
+As a consequence, it should not be regarded in direct comparison
+to other approaches but rather as a complementary technique
+that like loop acceleration (e.g.~\cite{frohn-arrays})
+short-cuts \emph{recurring program fragments}
+and that unlike other approaches can be augmented easily
+with specific knowledge about \emph{challenging program fragments}.
+The main question to evaluate this approach is therefore
 \emph{how much ground can be covered with general-purpose lemmas},
-i.e., without overfitting.
-In SV-COMP 2027, \Cuvee explores this idea specifically for the challenging
-\code{ReachSafety} tasks in \code{Arrays},
-which was the main driver behind the development of the lemma database used.
-Developed in several iterations with heavy use of agentic coding (see below),
-it contains 279 lemmas and 60 auxiliary functions,
-of which 32 are folded and 8 unfolded as rewrite rules.
-
-\paragraph{Strength: Feedback from Partial Proofs.}
+without apparent overfitting.
+Binary search illustrates the design point well:
+It can be captured abstractly in terms of a
+\href{https://github.com/gernst/cuvee-plus/blob/d2ea8d5a138cadbe4206a32647b1dba79d9707bb/resources/cuvee/teq/search.dfy#L68}
+     {\code{bisection}} principle
+that is independent of concrete partitioning schemes
+but still specific to the main idea of the algorithm.
 
 \begin{figure}[t]
 \centering
@@ -312,78 +303,38 @@ of which 32 are folded and 8 unfolded as rewrite rules.
 \caption{\code{ReachSafety-Loops} (764 tasks)}
 \label{fig:rules-loops}
 \end{subfigure}
-\caption{The rules, by the number of tasks that use them (logarithmic axis),
-among all tasks, proved or not, for \Cuvee in the configuration of SV-COMP~2027.
-Rules are the lemmas of the database and the definitions of functions used as rules.
-Over all tasks (in parentheses: the proved tasks), 191 of the 279 lemmas of the database are used (180),
-144 in Arrays (132) and 116 in Loops (107),
-and 54 of its 58 functions (50), 42 in Arrays (39) and 29 in Loops (26),
-where a function is used if its definition is used as a rule or a used rule mentions it,
-not counting the basic functions \code{current} and \code{butlast} of traces.}
+\caption{Frequency statistics of database lemmas used in SV-COMP~2027.}
 \label{fig:rules}
 \end{figure}
 
-Rewriting with the lemmas is fast and incremental: it simplifies the goals that it does not close,
-and with \code{-rules}, \Cuvee reports the lemmas that each proof uses.
-A residual goal typically exhibits the trace term for which a lemma is missing,
-which makes it a valuable aid in the development of the database.
-Remaining goals are often small enough for Z3, which is the purpose of the fallback.
-Figure~\ref{fig:rules} shows that the database is used broadly but unevenly:
-the four rules about the counter of the iterations occur in about half of all tasks,
-while 62 of the 235 rules used occur in at most three.
-
-\paragraph{Strength: Compositional Summaries.}
-Nested loops and loops in sequence are summarized one at a time, without a combinatorial blowup,
-and the summaries do not depend on the number of iterations, so large or symbolic bounds do not matter.
-The lemmas are proved in Lean~4, so the trusted base is mainly the translation into \acp{TEQ}
-and the deduction engine; \Cuvee reports no wrong result in SV-COMP~2027.
-
-\paragraph{Example: \code{array-fpi/eqn3}.}
-The task fills two arrays by three loops in sequence and checks a closed form:
-\begin{lstlisting}
-a[0] = 6; b[0] = 1;
-for (i = 1; i < N; i++) a[i] = a[i-1] + 6;
-for (i = 1; i < N; i++) b[i] = b[i-1] + a[i-1];
-for (i = 0; i < N; i++) __VERIFIER_assert(b[i] == 3*i*i + 3*i + 1);
-\end{lstlisting}
-Both updates have the shape of prefix sums, which the database names by the folded definition
-$\code{scans}$; the lemma $\code{select\_current\_scans}$ states that cell~$j$ of the result
-holds the initial value plus the sum of the first $j$ values.
-The values of the first loop are the constant trace $\code{consts}(n,6)$,
-so $a[k] = 6 + 6k$ by the closed form of a constant sum.
-The values of the second loop are therefore an arithmetic sequence $\counter(6,6,n)$,
-so $b[i] = 1 + (12 + 6(i-1))\cdot i/2$ by Gauss's sum (\code{sum\_counter}),
-which the arithmetic of the simplifier identifies with $3i^2+3i+1$.
-The proof uses 14 entries of the database, among them 12 lemmas, all proved in Lean.
-None of them is specific to the task except $\code{select\_current\_scans}$,
-which was added for a family of about a dozen tasks and states only what a prefix-sum loop computes.
+In SV-COMP 2027, \Cuvee explores this idea specifically for the challenging
+\code{ReachSafety} tasks in \code{Arrays},
+\Cuvee also participates in \code{Loops}.
+This was the main driver behind the development of the lemma database used,
+which now contains 58 auxiliary functions and 279 lemmas in total.
+\Cref{fig:rules} shows frequency statistics of lemmas used in SV-COMP in these two categories.
+Of these lemmas,
+144 in \code{Arrays} and 116 in \code{Loops} are used, the rest relates to other experiments.
+A substantial part of lemmas is used frequently (e.g., on more than 10 tasks),
+supporting the claim that it is possible to compose proofs from generic principles.
+Reasoning with respect to the lemmas is fast and incremental.
+A residual goal gives valuable insights into concepts/lemmas missing in the database.
 
 \paragraph{Weaknesses.}
-\begin{itemize}
-\item \emph{Few violations.} By design, \Cuvee attempts unbounded proofs only and never unrolls loops.
-  It reports \emph{false} only if rewriting refutes a goal; a model of Z3 is no counterexample,
-  since the lowering into first-order logic generalizes.
-  Thus it reports only 97 of the 329 unsafe tasks.
-\item \emph{Coverage of the database.} A loop is summarized only if the database has a lemma for its shape.
-  Partial facts, such as bounds, minima, or maxima under conditional updates, nonlinear invariants
-  (\code{nla-digbench}), and loops that are state machines are often out of reach,
-  so coverage of \code{Loops} is less complete than that of \code{Arrays}.
-  Several lemmas were found on the MonoCera benchmarks~\cite{monocera,monocera-artifact}.
-\item \emph{Machine integers and frontend.} The wrap-around of unsigned integers is modeled by remainders
-  modulo~$2^k$, which make goals harder to close. Floating-point numbers and most bitwise operations are
-  uninterpreted, and some tasks fail to parse, mostly because of structs.
-\end{itemize}
 
-\paragraph{Outlook: Integration with Inference and Testing.}
-\acp{TEQ} are not tied to the deduction engine of \Cuvee:
-they are a precise and modular representation of loops,
-and the facts derived from them by the database are plain formulas about the program variables.
-This makes them a natural component of other techniques.
-Inference engines, such as those based on constrained Horn clauses,
-could take the derived facts as given and infer only what the database does not cover,
-and conversely contribute invariants as facts to the simplification of \acp{TEQ}.
-Testing could check residual goals on concrete executions,
-to tell missing lemmas apart from actual violations.
+The limitations of \Cuvee's current design manifests in those aspects of verification
+that are not covered well by its prover.
+This includes specifically those tasks which are either proved or falsified by bounded unrolling.
+\Cuvee's database is partial with respect to the often numeric properties in \code{Loops},
+specifically when conditional statements are involded.
+These tasks benefit from algorithmic inference, either by forward abstract interpretation
+or by backwards counterexample refinement, which is effective on numeric properties.
+
+However, like CHCs, \acp{TEQ} are just a representation
+and a natural way forward is to include other techniques,
+either with a portfolio approach that is successfully employed by many other SV-COMP tools,
+or by an online-integration into deduction itself.
+We leave such directions for future work.
 
 \section{Tool Setup and Configuration}
 
@@ -415,7 +366,10 @@ Version \Cuvee~0.53.29 is available as the SV-COMP 2027 tool archive~\cite{cuvee
 
 \paragraph{AI Declaration.}
 The present version of \Cuvee, its prover, and its database were developed with heavy use of coding agents
-(Claude Opus and Fable), based on an initial manually-written prototype.
+(Claude Opus 5.5 and Fable 5.1),
+based on an initial manually-written prototype.
+AI tools were also used in data analysis, including generation of \cref{fig:rules},
+and to draft this paper, but the text was fully revised and rewritten manually.
 
 \bibliographystyle{splncs04}
 \bibliography{references}
